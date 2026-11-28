@@ -1,0 +1,122 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>{{ service.name }} | Cloud Boutique</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #fffaf7;
+            color: #44343c;
+            padding: 25px;
+        }
+
+        .container {
+            max-width: 650px;
+            margin: 30px auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px #00000012;
+        }
+
+        h1 {
+            color: #944d70;
+        }
+
+        .field {
+            margin: 22px 0;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 9px;
+            font-weight: bold;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+
+        button {
+            background: #944d70;
+            color: white;
+            border: 0;
+            padding: 14px 25px;
+            border-radius: 6px;
+            cursor: pointer;
+            width: 100%;
+            font-size: 16px;
+        }
+
+        .errorlist {
+            color: #c62828;
+        }
+
+        .help {
+            color: #777;
+            margin-top: 6px;
+            font-size: 13px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Cloud Boutique</h1>
+
+    <h2>{{ service.name }}</h2>
+
+    <p>{{ service.description }}</p>
+
+    <p>
+        Starting price:
+        <strong>₹{{ service.starting_price }}</strong>
+    </p>
+
+    <hr>
+
+    <h3>Tell us your requirements</h3>
+
+    <form method="POST" enctype="multipart/form-data">
+
+        {% csrf_token %}
+
+        {% for field in form %}
+
+            <div class="field">
+
+                {{ field.label_tag }}
+
+                {{ field }}
+
+                {% if field.help_text %}
+                    <p class="help">{{ field.help_text }}</p>
+                {% endif %}
+
+                {{ field.errors }}
+
+            </div>
+
+        {% endfor %}
+
+        <button type="submit">
+            Submit My Requirements
+        </button>
+
+    </form>
+
+</div>
+
+</body>
+</html>

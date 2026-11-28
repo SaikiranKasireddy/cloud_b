@@ -1,0 +1,36 @@
+
+from django.urls import path
+from . import views
+
+urlpatterns = [
+
+    path(
+        '',
+        views.home,
+        name='home'
+    ),
+
+    path(
+        'service/<int:service_id>/request/',
+        views.service_request,
+        name='service_request'
+    ),
+    path(
+        "quotation/<str:token>/",
+        views.customer_quotation,
+        name="customer_quotation",
+    ),
+
+    path(
+        "quotation/<str:token>/pdf/",
+        views.customer_quotation_pdf,
+        name="customer_quotation_pdf",
+    ),
+
+    path(
+        "quotation/<str:token>/decision/",
+        views.customer_quotation_decision,
+        name="customer_quotation_decision",
+    ),
+
+]

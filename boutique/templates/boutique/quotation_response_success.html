@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Quotation Response</title>
+</head>
+
+<body>
+    <h1>Cloud Boutique</h1>
+
+    {% if decision == "accepted" %}
+        <h2>Thank you for accepting the quotation!</h2>
+        <p>Your acceptance has been recorded successfully.</p>
+    {% else %}
+        <h2>Your response has been recorded.</h2>
+        <p>You have rejected this quotation.</p>
+    {% endif %}
+
+    <p>
+        Quotation Number: {{ quotation.quotation_number }}
+    </p>
+</body>
+</html>

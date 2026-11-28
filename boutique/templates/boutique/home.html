@@ -1,0 +1,246 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>{{ boutique_name }} | {{ owner_name }}</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #fffaf7;
+            color: #44343c;
+        }
+
+        header {
+            background: white;
+            padding: 22px 8%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 12px #0000000c;
+        }
+
+        .logo {
+            color: #944d70;
+            font-size: 25px;
+            font-weight: bold;
+        }
+
+        nav a {
+            text-decoration: none;
+            color: #44343c;
+            margin-left: 22px;
+        }
+
+        .hero {
+            text-align: center;
+            padding: 85px 20px;
+            background: #f6e7ed;
+        }
+
+        .hero h1 {
+            color: #854562;
+            font-size: 42px;
+            margin-bottom: 18px;
+        }
+
+        .hero p {
+            font-size: 17px;
+            line-height: 1.8;
+            margin-bottom: 25px;
+        }
+
+        .hero a {
+            display: inline-block;
+            background: #944d70;
+            color: white;
+            padding: 14px 25px;
+            border-radius: 5px;
+            text-decoration: none;
+        }
+
+        .services {
+            padding: 60px 8%;
+        }
+
+        .services h2 {
+            text-align: center;
+            color: #854562;
+            font-size: 30px;
+            margin-bottom: 12px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #777;
+            margin-bottom: 35px;
+        }
+
+        .service-grid {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(230px, 1fr));
+            gap: 22px;
+        }
+
+        .service-card {
+            background: white;
+            padding: 27px;
+            border-radius: 12px;
+            border: 1px solid #f0e2e7;
+            box-shadow: 0 4px 15px #00000008;
+        }
+
+        .service-card h3 {
+            color: #944d70;
+            margin-bottom: 15px;
+        }
+
+        .service-card p {
+            color: #777;
+            line-height: 1.7;
+        }
+
+        .price {
+            margin-top: 20px;
+            color: #39734f;
+            font-weight: bold;
+        }
+
+        .contact {
+            padding: 50px 20px;
+            text-align: center;
+            background: #f6e7ed;
+        }
+
+        footer {
+            background: #49353f;
+            color: white;
+            padding: 22px;
+            text-align: center;
+        }
+
+        @media(max-width: 600px) {
+            header {
+                flex-direction: column;
+                gap: 15px;
+            }
+
+            nav a {
+                margin: 0 8px;
+                font-size: 14px;
+            }
+
+            .hero h1 {
+                font-size: 32px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">{{ boutique_name }}</div>
+
+    <nav>
+        <a href="/">Home</a>
+        <a href="#services">Services</a>
+        <a href="#contact">Contact</a>
+    </nav>
+</header>
+
+<section class="hero">
+
+    <h1>Style Your Tradition</h1>
+
+    <p>
+        Welcome to {{ boutique_name }} by {{ owner_name }}.
+        Discover beautiful tailoring, embroidery,
+        saree services and custom clothing designs.
+    </p>
+
+    <a href="#services">Explore Our Services</a>
+
+</section>
+
+<section class="services" id="services">
+
+    <h2>Our Services</h2>
+
+    <p class="subtitle">
+        Personalised clothing and tailoring services,
+        created with care.
+    </p>
+
+    <div class="service-grid">
+
+        {% for service in services %}
+
+            <div class="service-card">
+
+                <h3>{{ service.name }}</h3>
+
+                <p>{{ service.description }}</p>
+
+                <div class="price">
+                    Starting from ₹{{ service.starting_price }}
+                </div>
+                
+                <a href="{% url 'service_request' service.id %}"
+                style="display:inline-block;
+                        margin-top:15px;
+                        padding:10px 16px;
+                        background:#944d70;
+                        color:white;
+                        text-decoration:none;
+                        border-radius:5px;">
+
+                    Place Your Request
+
+                </a>
+
+            </div>
+
+        {% empty %}
+
+            <div class="service-card">
+                <h3>Services coming soon</h3>
+                <p>
+                    Our boutique services will be
+                    available shortly.
+                </p>
+            </div>
+
+        {% endfor %}
+
+    </div>
+
+</section>
+
+<section class="contact" id="contact">
+
+    <h2>Let's Create Something Beautiful</h2>
+
+    <p>
+        Contact Cloud Boutique for your
+        custom clothing requirements.
+    </p>
+
+</section>
+
+<footer>
+    © 2026 Cloud Boutique | Owned by Tejasree
+</footer>
+
+</body>
+</html>

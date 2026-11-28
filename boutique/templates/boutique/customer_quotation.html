@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Cloud Boutique - Quotation</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f3f8;
+            margin: 0;
+            padding: 25px;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+        }
+
+        h1, h2 {
+            color: #563D7C;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th, td {
+            padding: 12px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+
+        th {
+            background: #563D7C;
+            color: white;
+        }
+
+        .total {
+            text-align: right;
+            margin-top: 20px;
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        button, .pdf-button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+            margin: 8px 5px 0 0;
+        }
+
+        .accept {
+            background: #198754;
+            color: white;
+        }
+
+        .reject {
+            background: #dc3545;
+            color: white;
+        }
+
+        .pdf-button {
+            background: #563D7C;
+            color: white;
+        }
+
+        textarea {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px;
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <h1>Cloud Boutique</h1>
+    <h2>Quotation Details</h2>
+
+    <p>
+        <strong>Quotation Number:</strong>
+        {{ quotation.quotation_number }}
+    </p>
+
+    <p>
+        <strong>Customer:</strong>
+        {{ quotation.customer_request.customer_name }}
+    </p>
+
+    <p>
+        <strong>Phone:</strong>
+        {{ quotation.customer_request.phone }}
+    </p>
+
+    <p>
+        <strong>Validity:</strong>
+        {{ quotation.validity_days }} days from issue
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Description</th>
+                <th>Quantity</th>
+                <th>Unit Price</th>
+                <th>Amount</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for item in quotation.items.all %}
+            <tr>
+                <td>{{ item.description }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>₹{{ item.unit_price }}</td>
+                <td>₹{{ item.line_total }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="total">
+        <p>Subtotal: ₹{{ quotation.subtotal }}</p>
+        <p>Discount: ₹{{ quotation.discount_amount }}</p>
+        <p>Tax: ₹{{ quotation.tax_amount }}</p>
+        <p>Final Amount: ₹{{ quotation.total_amount }}</p>
+    </div>
+
+    {% if quotation.notes %}
+        <h3>Additional Notes</h3>
+        <p>{{ quotation.notes }}</p>
+    {% endif %}
+
+    <p>
+        <a class="pdf-button"
+           href="{% url 'customer_quotation_pdf' quotation.customer_access_token %}">
+            View / Download PDF
+        </a>
+    </p>
+
+    {% if quotation.status == "accepted" %}
+        <h3>Quotation Accepted</h3>
+        <p>Thank you. Your acceptance has been recorded.</p>
+
+    {% elif quotation.status == "rejected" %}
+        <h3>Quotation Rejected</h3>
+        <p>Your response has been recorded.</p>
+
+    {% else %}
+        <hr>
+
+        <h3>Respond to this quotation</h3>
+
+        {% if messages %}
+            {% for message in messages %}
+                <p>{{ message }}</p>
+            {% endfor %}
+        {% endif %}
+
+        <form method="POST"
+              action="{% url 'customer_quotation_decision' quotation.customer_access_token %}">
+
+            {% csrf_token %}
+
+            <label for="decision_notes">
+                Comments (optional)
+            </label>
+
+            <textarea
+                name="decision_notes"
+                id="decision_notes"
+                rows="4"
+                placeholder="Enter any comments or questions">
+            </textarea>
+
+            <br>
+
+            <button class="accept"
+                    type="submit"
+                    name="decision"
+                    value="accepted">
+                Accept Quotation
+            </button>
+
+            <button class="reject"
+                    type="submit"
+                    name="decision"
+                    value="rejected">
+                Reject Quotation
+            </button>
+
+        </form>
+    {% endif %}
+
+</div>
+</body>
+</html>

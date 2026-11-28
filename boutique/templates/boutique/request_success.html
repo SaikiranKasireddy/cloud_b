@@ -1,0 +1,66 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>Request Submitted | Cloud Boutique</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #fffaf7;
+            text-align: center;
+            padding: 70px 20px;
+        }
+
+        .success {
+            background: white;
+            max-width: 500px;
+            margin: auto;
+            padding: 40px;
+            border-radius: 12px;
+        }
+
+        h1 {
+            color: #39734f;
+        }
+
+        a {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 13px 25px;
+            background: #944d70;
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="success">
+
+    <h1>Request Submitted!</h1>
+
+    <p>Thank you for choosing Cloud Boutique.</p>
+
+    <p>
+        Your request number is:
+        <strong>#{{ customer_request.id }}</strong>
+        <p>Your reference images and requirements have been submitted successfully.</p>
+    </p>
+
+    <p>
+        Tejasree will review your requirements
+        and contact you regarding pricing and delivery.
+    </p>
+
+    <a href="/">Back to Homepage</a>
+
+</div>
+
+</body>
+</html>
