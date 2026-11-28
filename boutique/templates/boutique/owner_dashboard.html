@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Cloud Boutique - Owner Dashboard</title>
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f3f8;
+            margin: 0;
+            padding: 25px;
+            color: #333;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+
+        h1, h2 {
+            color: #563D7C;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+
+        .card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-top: 0;
+        }
+
+        .number {
+            font-size: 28px;
+            font-weight: bold;
+            color: #563D7C;
+        }
+
+        .section {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 25px;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 12px;
+            border-bottom: 1px solid #eee;
+            text-align: left;
+        }
+
+        th {
+            background: #563D7C;
+            color: white;
+        }
+
+        .status {
+            text-transform: capitalize;
+        }
+
+        .admin-link {
+            display: inline-block;
+            background: #563D7C;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 5px;
+            text-decoration: none;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Cloud Boutique</h1>
+    <h2>Owner Dashboard</h2>
+
+    <p>
+        Welcome, {{ request.user.username }}.
+    </p>
+
+    <a class="admin-link" href="/admin/">
+        Open Django Admin
+    </a>
+
+    <div class="cards">
+
+        <div class="card">
+            <h3>Total Customer Requests</h3>
+            <div class="number">{{ total_requests }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Pending Review</h3>
+            <div class="number">{{ pending_review }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Active Orders</h3>
+            <div class="number">{{ active_orders }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Completed Orders</h3>
+            <div class="number">{{ completed_orders }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Total Quotations</h3>
+            <div class="number">{{ total_quotations }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Pending Approval</h3>
+            <div class="number">{{ pending_approval }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Approved Quotations</h3>
+            <div class="number">{{ approved_quotations }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Sent Quotations</h3>
+            <div class="number">{{ sent_quotations }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Accepted Quotations</h3>
+            <div class="number">{{ accepted_quotations }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Rejected Quotations</h3>
+            <div class="number">{{ rejected_quotations }}</div>
+        </div>
+
+    </div>
+
+    <div class="section">
+
+        <h2>Recent Customer Requests</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Request ID</th>
+                    <th>Customer</th>
+                    <th>Service</th>
+                    <th>Status</th>
+                    <th>Submitted</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for item in recent_requests %}
+                <tr>
+                    <td>{{ item.id }}</td>
+                    <td>{{ item.customer_name }}</td>
+                    <td>{{ item.service.name }}</td>
+                    <td class="status">{{ item.status }}</td>
+                    <td>{{ item.created_at|date:"d M Y, h:i A" }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5">No customer requests found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+    </div>
+
+    <div class="section">
+
+        <h2>Recent Quotations</h2>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Quotation</th>
+                    <th>Customer</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for quote in recent_quotations %}
+                <tr>
+                    <td>{{ quote.quotation_number }}</td>
+                    <td>{{ quote.customer_request.customer_name }}</td>
+                    <td>₹{{ quote.total_amount }}</td>
+                    <td class="status">{{ quote.status }}</td>
+                    <td>{{ quote.created_at|date:"d M Y, h:i A" }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5">No quotations found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <div class="section">
+
+    <h2>Production Overview</h2>
+
+    <div class="cards">
+
+        <div class="card">
+            <h3>Total Tasks</h3>
+            <div class="number">
+                {{ total_production_tasks }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Pending</h3>
+            <div class="number">
+                {{ pending_tasks }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>In Progress</h3>
+            <div class="number">
+                {{ in_progress_tasks }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Completed</h3>
+            <div class="number">
+                {{ completed_tasks }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Blocked</h3>
+            <div class="number">
+                {{ blocked_tasks }}
+            </div>
+        </div>
+
+    </div>
+
+    <h2>Recent Production Tasks</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Customer</th>
+                <th>Task</th>
+                <th>Assigned To</th>
+                <th>Status</th>
+                <th>Due Date</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for task in recent_tasks %}
+            <tr>
+                <td>
+                    {{ task.customer_request.customer_name }}
+                </td>
+
+                <td>{{ task.task_name }}</td>
+
+                <td>{{ task.assigned_to|default:"Unassigned" }}</td>
+
+                <td>{{ task.get_status_display }}</td>
+
+                <td>{{ task.due_date|default:"Not set" }}</td>
+            </tr>
+
+            {% empty %}
+            <tr>
+                <td colspan="5">
+                    No production tasks have been created.
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+</div>
+
+    </div>
+
+</div>
+
+</body>
+</html>

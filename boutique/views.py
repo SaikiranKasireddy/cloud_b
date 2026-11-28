@@ -4,12 +4,21 @@ from .models import Service
 from .models import CustomerAttachment
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render, redirect
-from django.views.decorators.http import require_http_methods
+from django.http import Http404
+from django.views.decorators.http import require_POST
 from django.utils import timezone
 from django.contrib import messages
-
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponseForbidden
 from .models import Quotation
 from .pdf_utils import generate_quotation_pdf
+from .services.business_info import get_business_info
+from .models import ProductionTask
+from .services.quotation_service import (
+    RESPONDABLE_STATUSES,
+    QuotationError,
+    record_customer_response,
+)
 
 
 def home(request):
@@ -117,92 +126,196 @@ def service_request(request, service_id):
         }
     )
 
-def customer_quotation(request, token):
+CUSTOMER_VISIBLE_STATUSES = ("approved", "sent", "accepted", "rejected", "expired")
+
+
+def _private_response(response):
+    """Headers for pages whose URL contains a secret token."""
+    response["Cache-Control"] = "private, no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+def _get_visible_quotation(token):
+    """Look up by secret token only. Drafts/pending quotes are never visible."""
     quotation = get_object_or_404(
         Quotation.objects.select_related(
-            "customer_request"
+            "customer_request__service"
         ).prefetch_related("items"),
         customer_access_token=token,
     )
+    if quotation.status not in CUSTOMER_VISIBLE_STATUSES:
+        raise Http404("Quotation not available")
+    return quotation
 
-    if quotation.status not in ["approved", "sent", "accepted", "rejected"]:
-        return HttpResponse(
-            "This quotation is not available for customer review.",
-            status=403
-        )
 
-    return render(
-        request,
-        "boutique/customer_quotation.html",
-        {"quotation": quotation}
+def customer_quotation(request, token):
+    quotation = _get_visible_quotation(token)
+    context = {
+        "quotation": quotation,
+        "business": get_business_info(),
+        "can_respond": (
+            quotation.status in RESPONDABLE_STATUSES
+            and not quotation.is_expired
+        ),
+        "is_expired": quotation.status == "expired" or (
+            quotation.status in RESPONDABLE_STATUSES and quotation.is_expired
+        ),
+    }
+    return _private_response(
+        render(request, "boutique/customer_quotation.html", context)
     )
 
 
 def customer_quotation_pdf(request, token):
-    quotation = get_object_or_404(
-        Quotation.objects.select_related(
-            "customer_request"
-        ).prefetch_related("items"),
-        customer_access_token=token,
-    )
-
-    if quotation.status not in ["approved", "sent", "accepted", "rejected"]:
-        return HttpResponse(
-            "This quotation is not available.",
-            status=403
-        )
-
+    quotation = _get_visible_quotation(token)
     pdf = generate_quotation_pdf(quotation)
-
     response = HttpResponse(pdf, content_type="application/pdf")
+    disposition = "attachment" if request.GET.get("download") else "inline"
     response["Content-Disposition"] = (
-        f'inline; filename="quotation-{quotation.pk}.pdf"'
+        f'{disposition}; filename="quotation-{quotation.display_number}.pdf"'
     )
+    return _private_response(response)
 
-    return response
 
-
-@require_http_methods(["POST"])
+@require_POST
 def customer_quotation_decision(request, token):
-    quotation = get_object_or_404(
-        Quotation,
-        customer_access_token=token,
-    )
+    quotation = _get_visible_quotation(token)
 
-    if quotation.status not in ["approved", "sent"]:
-        messages.error(
-            request,
-            "This quotation has already been responded to or is unavailable."
+    try:
+        record_customer_response(
+            token,
+            request.POST.get("decision"),
+            request.POST.get("decision_notes", ""),
         )
-        return redirect(
-            "customer_quotation",
-            token=token
-        )
-
-    decision = request.POST.get("decision")
-
-    if decision not in ["accepted", "rejected"]:
-        messages.error(request, "Invalid response.")
+    except QuotationError as exc:
+        messages.error(request, str(exc))
         return redirect("customer_quotation", token=token)
 
-    quotation.status = decision
-    quotation.customer_decision_notes = request.POST.get(
-        "decision_notes", ""
-    ).strip()
-    quotation.customer_responded_at = timezone.now()
-    quotation.save(
-        update_fields=[
-            "status",
-            "customer_decision_notes",
-            "customer_responded_at",
-        ]
+    # Post/Redirect/Get: refreshing the confirmation page cannot re-submit.
+    return redirect("customer_quotation_confirmation", token=token)
+
+
+def customer_quotation_confirmation(request, token):
+    quotation = _get_visible_quotation(token)
+    if quotation.status not in ("accepted", "rejected"):
+        return redirect("customer_quotation", token=token)
+    return _private_response(
+        render(
+            request,
+            "boutique/quotation_response_success.html",
+            {
+                "quotation": quotation,
+                "decision": quotation.status,
+                "business": get_business_info(),
+            },
+        )
     )
+
+@login_required(login_url="/admin/login/")
+def owner_dashboard(request):
+
+    # Only authenticated staff members can access the dashboard.
+    if not request.user.is_staff:
+        return HttpResponseForbidden(
+            "You do not have permission to access this dashboard."
+        )
+
+    # Customer request summary
+    total_requests = CustomerRequest.objects.count()
+
+    pending_review = CustomerRequest.objects.filter(
+        status__in=["submitted", "review"]
+    ).count()
+
+    active_orders = CustomerRequest.objects.filter(
+        status="progress"
+    ).count()
+
+    completed_orders = CustomerRequest.objects.filter(
+        status="completed"
+    ).count()
+
+    # Quotation summary
+    total_quotations = Quotation.objects.count()
+
+    pending_approval = Quotation.objects.filter(
+        status="pending_approval"
+    ).count()
+
+    approved_quotations = Quotation.objects.filter(
+        status="approved"
+    ).count()
+
+    sent_quotations = Quotation.objects.filter(
+        status="sent"
+    ).count()
+
+    accepted_quotations = Quotation.objects.filter(
+        status="accepted"
+    ).count()
+
+    rejected_quotations = Quotation.objects.filter(
+        status="rejected"
+    ).count()
+
+    # Recent activity
+    recent_requests = CustomerRequest.objects.select_related(
+        "service"
+    ).order_by("-created_at")[:10]
+
+    recent_quotations = Quotation.objects.select_related(
+        "customer_request"
+    ).order_by("-created_at")[:10]
+
+    total_production_tasks = ProductionTask.objects.count()
+
+    pending_tasks = ProductionTask.objects.filter(
+        status="pending"
+    ).count()
+
+    in_progress_tasks = ProductionTask.objects.filter(
+        status="in_progress"
+    ).count()
+
+    completed_tasks = ProductionTask.objects.filter(
+        status="completed"
+    ).count()
+
+    blocked_tasks = ProductionTask.objects.filter(
+        status="blocked"
+    ).count()
+
+    recent_tasks = ProductionTask.objects.select_related(
+        "customer_request"
+    ).order_by("-created_at")[:10]
+
+    context = {
+        "total_requests": total_requests,
+        "pending_review": pending_review,
+        "active_orders": active_orders,
+        "completed_orders": completed_orders,
+        "total_quotations": total_quotations,
+        "pending_approval": pending_approval,
+        "approved_quotations": approved_quotations,
+        "sent_quotations": sent_quotations,
+        "accepted_quotations": accepted_quotations,
+        "rejected_quotations": rejected_quotations,
+        "recent_requests": recent_requests,
+        "recent_quotations": recent_quotations,
+        "total_production_tasks": total_production_tasks,
+        "pending_tasks": pending_tasks,
+        "in_progress_tasks": in_progress_tasks,
+        "completed_tasks": completed_tasks,
+        "blocked_tasks": blocked_tasks,
+        "recent_tasks": recent_tasks,
+    }
 
     return render(
         request,
-        "boutique/quotation_response_success.html",
-        {
-            "quotation": quotation,
-            "decision": decision,
-        }
+        "boutique/owner_dashboard.html",
+        context
     )
+
+    

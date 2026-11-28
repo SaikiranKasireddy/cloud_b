@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -25,8 +26,15 @@ SECRET_KEY = 'django-insecure-*n7g)dr$#re!og^8&#$zl4%&7gt!r9%*mri+ne3u0+l^($bb#p
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    "127.0.0.1",
+    "localhost",
+]
 
+CSRF_TRUSTED_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+]
 
 # Application definition
 
@@ -121,11 +129,52 @@ STATIC_URL = 'static/'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# Reads configuration from environment variables so secrets never live in
+# source code. Unset variables fall back to safe local-development values.
+def _env_bool(name, default=False):
+    return os.environ.get(name, str(default)).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+# Console backend by default: emails are printed in the runserver window.
+# To use real SMTP, set EMAIL_HOST (and the other EMAIL_* variables) first.
+if os.environ.get('EMAIL_HOST'):
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': os.environ['EMAIL_HOST'],
+                'port': int(os.environ.get('EMAIL_PORT', '587')),
+                'username': os.environ.get('EMAIL_HOST_USER', ''),
+                'password': os.environ.get('EMAIL_HOST_PASSWORD', ''),
+                'use_tls': _env_bool('EMAIL_USE_TLS', True),
+                'timeout': 15,
+            },
+        },
+    }
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        },
+    }
+
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Cloud Boutique <no-reply@localhost>')
+
+# Used to build absolute links inside emails (no trailing slash).
+SITE_BASE_URL = os.environ.get('SITE_BASE_URL', 'http://127.0.0.1:8000').rstrip('/')
+
+# Business details shown on quotations, PDFs and emails.
+# Milestone 14 will move these into an owner-editable settings screen.
+BUSINESS_NAME = os.environ.get('BUSINESS_NAME', 'Cloud Boutique')
+BUSINESS_ADDRESS = os.environ.get('BUSINESS_ADDRESS', '')
+BUSINESS_PHONE = os.environ.get('BUSINESS_PHONE', '')
+BUSINESS_EMAIL = os.environ.get('BUSINESS_EMAIL', '')
+CURRENCY_SYMBOL = os.environ.get('CURRENCY_SYMBOL', '₹')
+QUOTATION_TERMS = [
+    'Prices are as listed above and are valid for the stated validity period.',
+    'Work begins only after you accept this quotation.',
+    'Any change to the requirements after acceptance may change the price and delivery date.',
+]
 
 MEDIA_URL = '/media/'
 

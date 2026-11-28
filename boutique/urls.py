@@ -32,5 +32,16 @@ urlpatterns = [
         views.customer_quotation_decision,
         name="customer_quotation_decision",
     ),
+    path(
+        "quotation/<str:token>/confirmation/",
+        views.customer_quotation_confirmation,
+        name="customer_quotation_confirmation",
+    ),
+
+    path(
+        "owner/dashboard/",
+        views.owner_dashboard,
+        name="owner_dashboard",
+    ),
 
 ]

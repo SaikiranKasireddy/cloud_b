@@ -84,6 +84,25 @@ class CustomerRequest(models.Model):
         default='submitted'
     )
 
+    assigned_to = models.CharField(
+        max_length=100,
+        blank=True
+    )
+
+    expected_completion_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    actual_completion_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    delivery_notes = models.TextField(
+        blank=True
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -140,8 +159,10 @@ class CustomerAttachment(models.Model):
 import uuid
 import secrets
 
+from datetime import timedelta
 from decimal import Decimal
 from django.db import models
+from django.utils import timezone
 from django.core.validators import MinValueValidator
 
 import secrets
@@ -166,11 +187,14 @@ class Quotation(models.Model):
     customer_access_token = models.CharField(
         max_length=64,
         unique=True,
-        default=lambda: secrets.token_urlsafe(32),
+        default=generate_quotation_token,
         editable=False
     )
 
     customer_decision_notes = models.TextField(blank=True)
+
+    # Set when an email delivery attempt fails; cleared on success.
+    last_delivery_error = models.TextField(blank=True, editable=False)
 
     customer_request = models.ForeignKey(
         CustomerRequest,
@@ -225,7 +249,29 @@ class Quotation(models.Model):
     )
 
     def __str__(self):
-        return f"Quotation {self.quotation_number}"
+        return f"Quotation {self.display_number}"
+
+    @property
+    def display_number(self):
+        """Short, human-friendly reference, e.g. QT-1A2B3C4D-v1."""
+        return f"QT-{str(self.quotation_number)[:8].upper()}-v{self.version}"
+
+    @property
+    def valid_from(self):
+        """Validity starts when the quotation was sent (else approved)."""
+        return self.sent_at or self.approved_at
+
+    @property
+    def valid_until(self):
+        start = self.valid_from
+        if start is None:
+            return None
+        return start + timedelta(days=self.validity_days)
+
+    @property
+    def is_expired(self):
+        until = self.valid_until
+        return until is not None and timezone.now() > until
 
     @property
     def subtotal(self):
@@ -285,8 +331,61 @@ class QuotationItem(models.Model):
             self.quantity * self.unit_price
         ).quantize(Decimal('0.01'))
 
-import secrets
+class ProductionTask(models.Model):
 
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("in_progress", "In Progress"),
+        ("completed", "Completed"),
+        ("blocked", "Blocked"),
+    ]
 
-def generate_quotation_token():
-    return secrets.token_urlsafe(32)
+    customer_request = models.ForeignKey(
+        CustomerRequest,
+        on_delete=models.CASCADE,
+        related_name="production_tasks"
+    )
+
+    task_name = models.CharField(
+        max_length=150
+    )
+
+    assigned_to = models.CharField(
+        max_length=100,
+        blank=True
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="pending"
+    )
+
+    start_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    due_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    completed_at = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    notes = models.TextField(
+        blank=True
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    def __str__(self):
+        return (
+            f"{self.task_name} - "
+            f"Request #{self.customer_request_id}"
+        )

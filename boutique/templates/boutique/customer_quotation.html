@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Cloud Boutique - Quotation</title>
+    <title>{{ business.name }} - Quotation</title>
+    <meta name="robots" content="noindex, nofollow">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
         body {
@@ -72,6 +73,13 @@
             color: white;
         }
 
+        .banner { padding: 12px 16px; border-radius: 6px; margin: 15px 0; }
+        .banner.ok { background: #d1e7dd; }
+        .banner.warn { background: #fff3cd; }
+        .banner.err { background: #f8d7da; }
+        .muted { color: #666; font-size: 14px; }
+        .num { text-align: right; }
+
         textarea {
             width: 100%;
             box-sizing: border-box;
@@ -83,121 +91,91 @@
 <body>
 <div class="container">
 
-    <h1>Cloud Boutique</h1>
-    <h2>Quotation Details</h2>
-
-    <p>
-        <strong>Quotation Number:</strong>
-        {{ quotation.quotation_number }}
+    <h1>{{ business.name }}</h1>
+    {% if business.address or business.phone or business.email %}
+    <p class="muted">
+        {{ business.address }}{% if business.address and business.phone %} | {% endif %}{{ business.phone }}{% if business.email %} | {{ business.email }}{% endif %}
     </p>
+    {% endif %}
+    <h2>Quotation</h2>
 
-    <p>
-        <strong>Customer:</strong>
-        {{ quotation.customer_request.customer_name }}
-    </p>
-
-    <p>
-        <strong>Phone:</strong>
-        {{ quotation.customer_request.phone }}
-    </p>
-
+    <p><strong>Quotation No:</strong> {{ quotation.display_number }} (version {{ quotation.version }})</p>
+    <p><strong>Customer:</strong> {{ quotation.customer_request.customer_name }}</p>
+    <p><strong>Phone:</strong> {{ quotation.customer_request.phone }}</p>
+    <p><strong>Service:</strong> {{ quotation.customer_request.service.name }}</p>
     <p>
         <strong>Validity:</strong>
-        {{ quotation.validity_days }} days from issue
+        {% if quotation.valid_until %}until {{ quotation.valid_until|date:"d M Y" }}{% else %}{{ quotation.validity_days }} days from issue{% endif %}
     </p>
 
     <table>
         <thead>
             <tr>
                 <th>Description</th>
-                <th>Quantity</th>
-                <th>Unit Price</th>
-                <th>Amount</th>
+                <th class="num">Quantity</th>
+                <th class="num">Unit Price</th>
+                <th class="num">Amount</th>
             </tr>
         </thead>
-
         <tbody>
             {% for item in quotation.items.all %}
             <tr>
                 <td>{{ item.description }}</td>
-                <td>{{ item.quantity }}</td>
-                <td>₹{{ item.unit_price }}</td>
-                <td>₹{{ item.line_total }}</td>
+                <td class="num">{{ item.quantity|floatformat:"-2" }}</td>
+                <td class="num">{{ business.currency }}{{ item.unit_price|floatformat:2 }}</td>
+                <td class="num">{{ business.currency }}{{ item.line_total|floatformat:2 }}</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 
     <div class="total">
-        <p>Subtotal: ₹{{ quotation.subtotal }}</p>
-        <p>Discount: ₹{{ quotation.discount_amount }}</p>
-        <p>Tax: ₹{{ quotation.tax_amount }}</p>
-        <p>Final Amount: ₹{{ quotation.total_amount }}</p>
+        <p>Subtotal: {{ business.currency }}{{ quotation.subtotal|floatformat:2 }}</p>
+        <p>Discount: -{{ business.currency }}{{ quotation.discount_amount|floatformat:2 }}</p>
+        <p>Taxable amount: {{ business.currency }}{{ quotation.taxable_amount|floatformat:2 }}</p>
+        <p>Tax ({{ quotation.tax_rate|floatformat:"-2" }}%): {{ business.currency }}{{ quotation.tax_amount|floatformat:2 }}</p>
+        <p>Final Amount: {{ business.currency }}{{ quotation.total_amount|floatformat:2 }}</p>
     </div>
 
     {% if quotation.notes %}
         <h3>Additional Notes</h3>
-        <p>{{ quotation.notes }}</p>
+        <p>{{ quotation.notes|linebreaksbr }}</p>
     {% endif %}
 
+    <h3>Terms</h3>
+    <ul class="muted">
+        {% for term in business.terms %}<li>{{ term }}</li>{% endfor %}
+    </ul>
+
     <p>
-        <a class="pdf-button"
-           href="{% url 'customer_quotation_pdf' quotation.customer_access_token %}">
-            View / Download PDF
-        </a>
+        <a class="pdf-button" href="{% url 'customer_quotation_pdf' quotation.customer_access_token %}" target="_blank" rel="noopener">View PDF</a>
+        <a class="pdf-button" href="{% url 'customer_quotation_pdf' quotation.customer_access_token %}?download=1">Download PDF</a>
     </p>
 
     {% if quotation.status == "accepted" %}
-        <h3>Quotation Accepted</h3>
-        <p>Thank you. Your acceptance has been recorded.</p>
+        <div class="banner ok"><strong>Quotation accepted.</strong> Your acceptance was recorded{% if quotation.customer_responded_at %} on {{ quotation.customer_responded_at|date:"d M Y, H:i" }}{% endif %}.</div>
 
     {% elif quotation.status == "rejected" %}
-        <h3>Quotation Rejected</h3>
-        <p>Your response has been recorded.</p>
+        <div class="banner warn"><strong>Quotation rejected.</strong> Your response was recorded{% if quotation.customer_responded_at %} on {{ quotation.customer_responded_at|date:"d M Y, H:i" }}{% endif %}.</div>
 
-    {% else %}
+    {% elif is_expired %}
+        <div class="banner err"><strong>This quotation has expired.</strong> Please contact us for an updated quotation.</div>
+
+    {% elif can_respond %}
         <hr>
-
         <h3>Respond to this quotation</h3>
 
-        {% if messages %}
-            {% for message in messages %}
-                <p>{{ message }}</p>
-            {% endfor %}
-        {% endif %}
+        {% for message in messages %}
+            <div class="banner warn">{{ message }}</div>
+        {% endfor %}
 
-        <form method="POST"
-              action="{% url 'customer_quotation_decision' quotation.customer_access_token %}">
-
+        <form method="POST" action="{% url 'customer_quotation_decision' quotation.customer_access_token %}">
             {% csrf_token %}
-
-            <label for="decision_notes">
-                Comments (optional)
-            </label>
-
-            <textarea
-                name="decision_notes"
-                id="decision_notes"
-                rows="4"
-                placeholder="Enter any comments or questions">
-            </textarea>
-
+            <label for="decision_notes">Comments (optional)</label>
+            <textarea name="decision_notes" id="decision_notes" rows="4" maxlength="1000" placeholder="Enter any comments or questions"></textarea>
             <br>
-
-            <button class="accept"
-                    type="submit"
-                    name="decision"
-                    value="accepted">
-                Accept Quotation
-            </button>
-
-            <button class="reject"
-                    type="submit"
-                    name="decision"
-                    value="rejected">
-                Reject Quotation
-            </button>
-
+            <button class="accept" type="submit" name="decision" value="accepted">Accept Quotation</button>
+            <button class="reject" type="submit" name="decision" value="rejected">Reject Quotation</button>
         </form>
     {% endif %}
 
