@@ -94,6 +94,8 @@
 
         {% for field in form %}
 
+        {{ form.as_p }}
+
             <div class="field">
 
                 {{ field.label_tag }}

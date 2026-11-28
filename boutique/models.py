@@ -1,4 +1,5 @@
 from django.db import models
+from django.core.exceptions import ValidationError
 
 class Service(models.Model):
     name = models.CharField(max_length=100)
@@ -170,6 +171,11 @@ import secrets
 
 def generate_quotation_token():
     return secrets.token_urlsafe(32)
+
+def generate_order_number():
+    year = timezone.localdate().year
+    unique_part = uuid.uuid4().hex[:8].upper()
+    return f"ORD-{year}-{unique_part}"
 
 class Quotation(models.Model):
 
@@ -389,3 +395,292 @@ class ProductionTask(models.Model):
             f"{self.task_name} - "
             f"Request #{self.customer_request_id}"
         )
+
+# --------------------------------------------------
+# Formal Order Management
+# --------------------------------------------------
+
+class Order(models.Model):
+
+    STATUS_CHOICES = [
+        ("confirmed", "Confirmed"),
+        ("in_progress", "In Progress"),
+        ("ready", "Ready for Delivery"),
+        ("delivered", "Delivered"),
+        ("cancelled", "Cancelled"),
+    ]
+
+    PRIORITY_CHOICES = [
+        ("normal", "Normal"),
+        ("high", "High"),
+        ("urgent", "Urgent"),
+    ]
+
+    order_number = models.CharField(
+        max_length=30,
+        unique=True,
+        default=generate_order_number,
+        editable=False
+    )
+
+    customer_request = models.OneToOneField(
+        CustomerRequest,
+        on_delete=models.PROTECT,
+        related_name="order"
+    )
+
+    quotation = models.OneToOneField(
+        Quotation,
+        on_delete=models.PROTECT,
+        related_name="order"
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="confirmed"
+    )
+
+    priority = models.CharField(
+        max_length=20,
+        choices=PRIORITY_CHOICES,
+        default="normal"
+    )
+
+    agreed_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.00"))
+        ]
+    )
+
+    expected_delivery_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    actual_delivery_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    notes = models.TextField(
+        blank=True
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True
+    )
+
+    def __str__(self):
+        return (
+            f"{self.order_number} - "
+            f"{self.customer_request.customer_name}"
+        )
+
+    @property
+    def customer_name(self):
+        return self.customer_request.customer_name
+
+    @property
+    def service_name(self):
+        return self.customer_request.service.name
+
+    @property
+    def total_paid(self):
+        return self.payments.filter(
+            transaction_type="payment",
+            status="completed"
+        ).aggregate(
+            total=models.Sum("amount")
+        )["total"] or Decimal("0.00")
+
+
+    @property
+    def total_refunded(self):
+        return self.payments.filter(
+            transaction_type="refund",
+            status="completed"
+        ).aggregate(
+            total=models.Sum("amount")
+        )["total"] or Decimal("0.00")
+
+
+    @property
+    def net_paid(self):
+        return self.total_paid - self.total_refunded
+
+
+    @property
+    def balance_due(self):
+        return max(
+            Decimal("0.00"),
+            self.agreed_amount - self.net_paid
+        )
+
+
+    @property
+    def payment_status(self):
+        if self.net_paid <= Decimal("0.00"):
+            return "Unpaid"
+
+        if self.net_paid < self.agreed_amount:
+            return "Partially Paid"
+
+        return "Paid"
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class Payment(models.Model):
+
+    TRANSACTION_TYPES = [
+        ("payment", "Payment"),
+        ("refund", "Refund"),
+    ]
+
+    PAYMENT_METHODS = [
+        ("cash", "Cash"),
+        ("upi", "UPI"),
+        ("bank_transfer", "Bank Transfer"),
+        ("card", "Card"),
+        ("other", "Other"),
+    ]
+
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("completed", "Completed"),
+        ("failed", "Failed"),
+    ]
+
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.PROTECT,
+        related_name="payments"
+    )
+
+    transaction_type = models.CharField(
+        max_length=20,
+        choices=TRANSACTION_TYPES,
+        default="payment"
+    )
+
+    amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[
+            MinValueValidator(Decimal("0.01"))
+        ]
+    )
+
+    payment_method = models.CharField(
+        max_length=30,
+        choices=PAYMENT_METHODS,
+        default="upi"
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="completed"
+    )
+
+    transaction_reference = models.CharField(
+        max_length=150,
+        blank=True
+    )
+
+    payment_date = models.DateTimeField(
+        default=timezone.now
+    )
+
+    notes = models.TextField(
+        blank=True
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True
+    )
+
+    def __str__(self):
+        return (
+            f"{self.get_transaction_type_display()} - "
+            f"{self.order.order_number} - "
+            f"{self.amount}"
+        )
+
+    def clean(self):
+        super().clean()
+
+        if not self.order_id or not self.amount:
+            return
+
+        if self.amount <= Decimal("0.00"):
+            raise ValidationError({
+                "amount": "Transaction amount must be greater than zero."
+            })
+
+        if self.status != "completed":
+            return
+
+        other_transactions = Payment.objects.filter(
+            order_id=self.order_id,
+            status="completed"
+        ).exclude(pk=self.pk)
+
+        existing_payments = (
+            other_transactions.filter(
+                transaction_type="payment"
+            ).aggregate(
+                total=models.Sum("amount")
+            )["total"] or Decimal("0.00")
+        )
+
+        existing_refunds = (
+            other_transactions.filter(
+                transaction_type="refund"
+            ).aggregate(
+                total=models.Sum("amount")
+            )["total"] or Decimal("0.00")
+        )
+
+        if self.transaction_type == "payment":
+
+            net_collected = existing_payments - existing_refunds
+
+            if net_collected + self.amount > self.order.agreed_amount:
+                raise ValidationError({
+                    "amount": (
+                        "This payment exceeds the remaining "
+                        "order amount."
+                    )
+                })
+
+        elif self.transaction_type == "refund":
+
+            refundable_amount = (
+                existing_payments - existing_refunds
+            )
+
+            if self.amount > refundable_amount:
+                raise ValidationError({
+                    "amount": (
+                        "Refund cannot exceed the available "
+                        "completed payment amount."
+                    )
+                })
+
+    class Meta:
+        ordering = ["-payment_date", "-created_at"]
+        verbose_name = "Payment"
+        verbose_name_plural = "Payments"

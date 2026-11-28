@@ -44,4 +44,10 @@ urlpatterns = [
         name="owner_dashboard",
     ),
 
+    path(
+        "owner/reports/daily-collections/",
+        views.daily_collection_report,
+        name="daily_collection_report",
+    ),
+
 ]

@@ -3,6 +3,9 @@ from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from django.utils.html import format_html
+from django.forms.models import BaseInlineFormSet
+from .services.payment_service import record_transaction
 
 from .models import (
     Service,
@@ -13,6 +16,8 @@ from .models import (
     ProductionTask,
     Quotation,
     QuotationItem,
+    Order,
+    Payment,
 )
 
 from .services.quotation_service import (
@@ -22,13 +27,14 @@ from .services.quotation_service import (
 )
 
 
-# --------------------------------------------------
-# Service administration
-# --------------------------------------------------
+# ==================================================
+# SERVICE ADMINISTRATION
+# ==================================================
 
 class ServiceQuestionInline(admin.TabularInline):
     model = ServiceQuestion
     extra = 1
+
     fields = (
         "question",
         "question_type",
@@ -47,34 +53,77 @@ class ServiceAdmin(admin.ModelAdmin):
         "active",
         "created_at",
     )
+
     list_filter = ("active",)
-    search_fields = ("name", "description")
-    list_editable = ("starting_price", "active")
+
+    search_fields = (
+        "name",
+        "description",
+    )
+
+    list_editable = (
+        "starting_price",
+        "active",
+    )
+
     inlines = [ServiceQuestionInline]
 
 
-# --------------------------------------------------
-# Customer request administration
-# --------------------------------------------------
+# ==================================================
+# CUSTOMER REQUEST ADMINISTRATION
+# ==================================================
 
 class CustomerAnswerInline(admin.TabularInline):
     model = CustomerAnswer
     extra = 0
     can_delete = False
-    fields = ("question", "answer")
-    readonly_fields = ("question", "answer")
+
+    fields = (
+        "question",
+        "answer",
+    )
+
+    readonly_fields = (
+        "question",
+        "answer",
+    )
 
 
 class CustomerAttachmentInline(admin.TabularInline):
     model = CustomerAttachment
     extra = 0
-    fields = ("image", "uploaded_at")
-    readonly_fields = ("uploaded_at",)
+
+    fields = (
+        "image_preview",
+        "image",
+        "uploaded_at",
+    )
+
+    readonly_fields = (
+        "image_preview",
+        "uploaded_at",
+    )
+
+    def image_preview(self, obj):
+        if obj and obj.image:
+            return format_html(
+                '<a href="{}" target="_blank">'
+                '<img src="{}" '
+                'style="height:100px; width:auto; '
+                'max-width:150px; object-fit:contain;" />'
+                '</a>',
+                obj.image.url,
+                obj.image.url,
+            )
+
+        return "No image uploaded"
+
+    image_preview.short_description = "Reference Preview"
 
 
-# --------------------------------------------------
-# Production task validation
-# --------------------------------------------------
+# ==================================================
+# PRODUCTION TASK VALIDATION
+# ==================================================
 
 class ProductionTaskAdminForm(forms.ModelForm):
 
@@ -83,12 +132,15 @@ class ProductionTaskAdminForm(forms.ModelForm):
         fields = "__all__"
 
     def clean_customer_request(self):
-        customer_request = self.cleaned_data.get("customer_request")
+        customer_request = self.cleaned_data.get(
+            "customer_request"
+        )
 
         if customer_request is None:
             return customer_request
 
         is_new_task = self.instance._state.adding
+
         request_changed = (
             "customer_request" in self.changed_data
         )
@@ -98,8 +150,8 @@ class ProductionTaskAdminForm(forms.ModelForm):
             and (is_new_task or request_changed)
         ):
             raise ValidationError(
-                "Production tasks can only be created or assigned "
-                "to confirmed customer requests."
+                "Production tasks can only be created or "
+                "assigned to confirmed customer requests."
             )
 
         return customer_request
@@ -128,6 +180,7 @@ class ProductionTaskInline(admin.TabularInline):
 
 @admin.register(CustomerRequest)
 class CustomerRequestAdmin(admin.ModelAdmin):
+
     list_display = (
         "customer_name",
         "phone",
@@ -136,7 +189,11 @@ class CustomerRequestAdmin(admin.ModelAdmin):
         "created_at",
     )
 
-    list_filter = ("status", "service", "created_at")
+    list_filter = (
+        "status",
+        "service",
+        "created_at",
+    )
 
     search_fields = (
         "customer_name",
@@ -155,6 +212,7 @@ class CustomerRequestAdmin(admin.ModelAdmin):
 
 @admin.register(ServiceQuestion)
 class ServiceQuestionAdmin(admin.ModelAdmin):
+
     list_display = (
         "question",
         "service",
@@ -173,9 +231,9 @@ class ServiceQuestionAdmin(admin.ModelAdmin):
     search_fields = ("question",)
 
 
-# --------------------------------------------------
-# Quotation administration
-# --------------------------------------------------
+# ==================================================
+# QUOTATION ADMINISTRATION
+# ==================================================
 
 LOCKED_STATUSES = (
     "sent",
@@ -196,7 +254,10 @@ class QuotationItemInline(admin.TabularInline):
     )
 
     def _locked(self, obj):
-        return obj is not None and obj.status in LOCKED_STATUSES
+        return (
+            obj is not None
+            and obj.status in LOCKED_STATUSES
+        )
 
     def has_change_permission(self, request, obj=None):
         return (
@@ -215,36 +276,6 @@ class QuotationItemInline(admin.TabularInline):
             not self._locked(obj)
             and super().has_delete_permission(request, obj)
         )
-
-
-@admin.register(ProductionTask)
-class ProductionTaskAdmin(admin.ModelAdmin):
-    form = ProductionTaskAdminForm
-
-    list_display = (
-        "customer_request",
-        "task_name",
-        "assigned_to",
-        "status",
-        "due_date",
-        "completed_at",
-    )
-
-    list_filter = (
-        "status",
-        "due_date",
-    )
-
-    search_fields = (
-        "task_name",
-        "assigned_to",
-        "customer_request__customer_name",
-    )
-
-    list_editable = (
-        "status",
-        "assigned_to",
-    )
 
 
 @admin.register(Quotation)
@@ -363,6 +394,7 @@ class QuotationAdmin(admin.ModelAdmin):
 
     @admin.action(description="Approve selected quotations")
     def approve_quotations(self, request, queryset):
+
         eligible_ids = list(
             queryset.filter(
                 status="pending_approval",
@@ -388,6 +420,7 @@ class QuotationAdmin(admin.ModelAdmin):
         description="Email approved quotations to customers"
     )
     def send_to_customer(self, request, queryset):
+
         sent = 0
 
         for quotation in queryset:
@@ -407,3 +440,219 @@ class QuotationAdmin(admin.ModelAdmin):
                 request,
                 f"{sent} quotation(s) emailed.",
             )
+
+
+# ==================================================
+# PRODUCTION TASK ADMINISTRATION
+# ==================================================
+
+@admin.register(ProductionTask)
+class ProductionTaskAdmin(admin.ModelAdmin):
+
+    form = ProductionTaskAdminForm
+
+    list_display = (
+        "customer_request",
+        "task_name",
+        "assigned_to",
+        "status",
+        "due_date",
+        "completed_at",
+    )
+
+    list_filter = (
+        "status",
+        "due_date",
+    )
+
+    search_fields = (
+        "task_name",
+        "assigned_to",
+        "customer_request__customer_name",
+    )
+
+    list_editable = (
+        "status",
+        "assigned_to",
+    )
+
+
+
+# ==================================================
+# PAYMENT INLINE FORM
+# ==================================================
+
+class PaymentInlineForm(forms.ModelForm):
+
+    class Meta:
+        model = Payment
+        fields = (
+            "transaction_type",
+            "amount",
+            "payment_method",
+            "status",
+            "transaction_reference",
+            "payment_date",
+            "notes",
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # Existing transactions are immutable.
+        if self.instance and self.instance.pk:
+            for field in self.fields.values():
+                field.disabled = True
+
+
+# ==================================================
+# PAYMENT INLINE FORMSET
+# ==================================================
+
+class PaymentInlineFormSet(BaseInlineFormSet):
+
+    def save_new(self, form, commit=True):
+
+        if not commit:
+            raise NotImplementedError(
+                "Payment transactions must use the payment service."
+            )
+
+        data = form.cleaned_data
+
+        return record_transaction(
+            order_id=self.instance.pk,
+            transaction_type=data["transaction_type"],
+            amount=data["amount"],
+            payment_method=data["payment_method"],
+            status=data["status"],
+            transaction_reference=data.get(
+                "transaction_reference", ""
+            ),
+            payment_date=data.get("payment_date"),
+            notes=data.get("notes", ""),
+        )
+
+    def save_existing(self, form, obj, commit=True):
+        # Existing payment records cannot be edited.
+        return obj
+
+
+# ==================================================
+# PAYMENT INLINE
+# ==================================================
+
+class PaymentInline(admin.TabularInline):
+
+    model = Payment
+    form = PaymentInlineForm
+    formset = PaymentInlineFormSet
+
+    extra = 1
+    can_delete = False
+
+    fields = (
+        "transaction_type",
+        "amount",
+        "payment_method",
+        "status",
+        "transaction_reference",
+        "payment_date",
+        "notes",
+        "created_at",
+    )
+
+    readonly_fields = ("created_at",)
+
+
+# ==================================================
+# ORDER ADMINISTRATION
+# ==================================================
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+
+    list_display = (
+        "order_number",
+        "customer_name",
+        "service_name",
+        "status",
+        "priority",
+        "agreed_amount",
+        "total_paid_display",
+        "balance_due_display",
+        "payment_status_display",
+        "expected_delivery_date",
+        "created_at",
+    )
+
+    list_filter = (
+        "status",
+        "priority",
+        "created_at",
+        "expected_delivery_date",
+    )
+
+    search_fields = (
+        "order_number",
+        "customer_request__customer_name",
+        "customer_request__phone",
+        "customer_request__email",
+    )
+
+    readonly_fields = (
+        "order_number",
+        "customer_request",
+        "quotation",
+        "agreed_amount",
+        "created_at",
+        "updated_at",
+    )
+
+    fields = (
+        "order_number",
+        "customer_request",
+        "quotation",
+        "status",
+        "priority",
+        "agreed_amount",
+        "expected_delivery_date",
+        "actual_delivery_date",
+        "notes",
+        "created_at",
+        "updated_at",
+    )
+
+    inlines = [PaymentInline]
+
+    date_hierarchy = "created_at"
+
+    list_per_page = 25
+
+    ordering = ("-created_at",)
+
+    list_select_related = (
+        "customer_request",
+        "customer_request__service",
+        "quotation",
+    )
+
+    @admin.display(description="Customer")
+    def customer_name(self, obj):
+        return obj.customer_request.customer_name
+
+    @admin.display(description="Service")
+    def service_name(self, obj):
+        return obj.customer_request.service.name
+
+    @admin.display(description="Total Paid")
+    def total_paid_display(self, obj):
+        return obj.total_paid
+
+    @admin.display(description="Balance Due")
+    def balance_due_display(self, obj):
+        return obj.balance_due
+
+    @admin.display(description="Payment Status")
+    def payment_status_display(self, obj):
+        return obj.payment_status

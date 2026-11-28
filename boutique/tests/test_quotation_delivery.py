@@ -12,6 +12,8 @@ from boutique.pdf_utils import generate_quotation_pdf
 from boutique.services.quotation_service import (
     AlreadyRespondedError,
     InvalidDecisionError,
+    InvalidOrderStateError,
+    SupersededQuotationError,
     QuotationDeliveryError,
     QuotationExpiredError,
     record_customer_response,
@@ -23,8 +25,11 @@ LOCMEM = {"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"
 
 def make_quotation(status="approved", email="cust@example.com", with_items=True, **kw):
     service = Service.objects.create(name="Blouse", description="d", starting_price=Decimal("500"))
+    # Once a quotation has reached the customer, the request is "quoted".
+    request_status = "quoted" if status in ("sent", "accepted", "rejected") else "submitted"
     request = CustomerRequest.objects.create(
-        customer_name="Asha <b>", phone="9999999999", email=email, service=service
+        customer_name="Asha <b>", phone="9999999999", email=email,
+        service=service, status=request_status,
     )
     q = Quotation.objects.create(
         customer_request=request, status=status,
@@ -116,7 +121,7 @@ class CustomerViewTests(TestCase):
         self.assertEqual(self.client.get(reverse("customer_quotation", kwargs={"token": "nope"})).status_code, 404)
         r = self.client.get(self.url("customer_quotation", q))
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r["Referrer-Policy"], "no-referrer")
+        self.assertEqual(r["Referrer-Policy"], "same-origin")
         self.assertContains(r, "Silk blouse")
         self.assertNotContains(r, "Asha <b>")  # HTML-escaped
 
@@ -144,6 +149,33 @@ class CustomerViewTests(TestCase):
         self.assertEqual(q.customer_decision_notes, "Thanks")
         self.assertIsNotNone(q.customer_responded_at)
         self.assertContains(self.client.get(self.url("customer_quotation_confirmation", q)), "accepting")
+
+    def test_post_with_same_origin_header_passes_csrf(self):
+        from django.test import Client
+        q = make_quotation(status="sent")
+        c = Client(enforce_csrf_checks=True)
+        c.get(self.url("customer_quotation", q))
+        token = c.cookies["csrftoken"].value
+        r = c.post(self.url("customer_quotation_decision", q),
+                   {"decision": "accepted", "csrfmiddlewaretoken": token},
+                   HTTP_ORIGIN="http://testserver")
+        self.assertEqual(r.status_code, 302)
+
+    def test_never_uses_no_referrer_policy(self):
+        # "no-referrer" makes browsers send "Origin: null" and breaks CSRF.
+        q = make_quotation(status="sent")
+        r = self.client.get(self.url("customer_quotation", q))
+        self.assertNotEqual(r["Referrer-Policy"], "no-referrer")
+
+    def test_accept_confirms_request_and_reject_keeps_quoted(self):
+        a = make_quotation(status="sent")
+        self.client.post(self.url("customer_quotation_decision", a), {"decision": "accepted"})
+        a.customer_request.refresh_from_db()
+        self.assertEqual(a.customer_request.status, "confirmed")
+        b = make_quotation(status="sent")
+        self.client.post(self.url("customer_quotation_decision", b), {"decision": "rejected"})
+        b.customer_request.refresh_from_db()
+        self.assertEqual(b.customer_request.status, "quoted")
 
     def test_reject(self):
         q = make_quotation(status="sent")
@@ -213,3 +245,22 @@ class ServiceResponseTests(TestCase):
             record_customer_response(q.customer_access_token, "accepted")
         q.refresh_from_db()
         self.assertEqual(q.status, "expired")
+
+
+class StateGuardTests(TestCase):
+    def test_request_not_quoted_blocks_response(self):
+        q = make_quotation(status="sent")
+        q.customer_request.status = "cancelled"
+        q.customer_request.save()
+        with self.assertRaises(InvalidOrderStateError):
+            record_customer_response(q.customer_access_token, "accepted")
+        q.refresh_from_db()
+        self.assertEqual(q.status, "sent")
+
+    def test_superseded_quotation_blocked(self):
+        q = make_quotation(status="sent")
+        Quotation.objects.create(customer_request=q.customer_request, version=2, status="approved")
+        with self.assertRaises(SupersededQuotationError):
+            record_customer_response(q.customer_access_token, "accepted")
+        q.refresh_from_db()
+        self.assertEqual(q.status, "sent")

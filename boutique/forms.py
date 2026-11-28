@@ -1,6 +1,7 @@
 
 from django import forms
-
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_image_file_extension
 from .models import (
     Service,
     ServiceQuestion,
@@ -11,25 +12,31 @@ class MultipleFileInput(forms.ClearableFileInput):
     allow_multiple_selected = True
 
 
-class MultipleImageField(forms.ImageField):
-
+class MultipleImageField(forms.FileField):
     widget = MultipleFileInput
 
-    def clean(self, data, initial=None):
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("required", False)
+        super().__init__(*args, **kwargs)
 
+    def clean(self, data, initial=None):
         single_file_clean = super().clean
 
-        if isinstance(data, (list, tuple)):
+        if not data:
+            return []
 
-            return [
-                single_file_clean(item, initial)
-                for item in data
-            ]
+        if not isinstance(data, (list, tuple)):
+            data = [data]
 
-        if data:
-            return [single_file_clean(data, initial)]
+        cleaned_files = []
 
-        return []
+        for uploaded_file in data:
+            if uploaded_file:
+                cleaned_files.append(
+                    single_file_clean(uploaded_file, initial)
+                )
+
+        return cleaned_files
 
 
 class CustomerRequirementForm(forms.Form):
@@ -54,7 +61,8 @@ class CustomerRequirementForm(forms.Form):
     label="Upload Reference Images",
     help_text="Upload up to 5 images, maximum 5 MB each.",
     widget=MultipleFileInput(attrs={
-        'accept': 'image/jpeg,image/png,image/webp'
+        "accept": "image/jpeg,image/png,image/webp",
+        "multiple": True,
     })
 )
 
@@ -124,9 +132,7 @@ class CustomerRequirementForm(forms.Form):
 
 def clean_reference_images(self):
 
-    images = self.cleaned_data.get(
-        'reference_images', []
-    )
+    images = self.cleaned_data.get("reference_images", [])
 
     if len(images) > 5:
         raise forms.ValidationError(
@@ -135,11 +141,22 @@ def clean_reference_images(self):
 
     max_size = 5 * 1024 * 1024
 
+    allowed_types = {
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+    }
+
     for image in images:
 
         if image.size > max_size:
             raise forms.ValidationError(
                 f"{image.name} exceeds the 5 MB limit."
+            )
+
+        if image.content_type not in allowed_types:
+            raise forms.ValidationError(
+                f"{image.name} is not an allowed image type."
             )
 
     return images

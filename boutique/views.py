@@ -14,12 +14,14 @@ from .models import Quotation
 from .pdf_utils import generate_quotation_pdf
 from .services.business_info import get_business_info
 from .models import ProductionTask
-from .services.quotation_service import (
-    RESPONDABLE_STATUSES,
-    QuotationError,
-    record_customer_response,
-)
+from .services.quotation_service import (RESPONDABLE_STATUSES,QuotationError,record_customer_response,)
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 
+from django.db.models import Sum, Count, Q
+from django.utils.dateparse import parse_date
+
+from .models import Payment, Order
 
 def home(request):
 
@@ -64,6 +66,7 @@ def service_request(request, service_id):
 
         form = CustomerRequirementForm(
             request.POST,
+            request.FILES,
             service=service
         )
 
@@ -130,9 +133,15 @@ CUSTOMER_VISIBLE_STATUSES = ("approved", "sent", "accepted", "rejected", "expire
 
 
 def _private_response(response):
-    """Headers for pages whose URL contains a secret token."""
+    """Headers for pages whose URL contains a secret token.
+
+    Referrer-Policy must NOT be "no-referrer": browsers then send
+    "Origin: null" on form POSTs, which Django's CSRF check rejects.
+    "same-origin" keeps the token URL from leaking to other sites while
+    still sending a normal Origin on our own forms.
+    """
     response["Cache-Control"] = "private, no-store"
-    response["Referrer-Policy"] = "no-referrer"
+    response["Referrer-Policy"] = "same-origin"
     response["X-Robots-Tag"] = "noindex, nofollow"
     return response
 
@@ -318,4 +327,139 @@ def owner_dashboard(request):
         context
     )
 
+@login_required(login_url="/admin/login/")
+def daily_collection_report(request):
+
+    # Staff-only access
+    if not request.user.is_staff:
+        return HttpResponseForbidden(
+            "You do not have permission to access this report."
+        )
+
+    # Get selected date; default to today's local date.
+    date_error = False
+    date_value = request.GET.get("date", "").strip()
+
+    if date_value:
+        selected_date = parse_date(date_value)
+
+        if selected_date is None:
+            selected_date = timezone.localdate()
+            date_error = True
+    else:
+        selected_date = timezone.localdate()
+
+    # Build timezone-aware start and end boundaries.
+    start_datetime = timezone.make_aware(
+        datetime.combine(selected_date, time.min),
+        timezone.get_current_timezone(),
+    )
+
+    end_datetime = timezone.make_aware(
+        datetime.combine(
+            selected_date + timedelta(days=1),
+            time.min,
+        ),
+        timezone.get_current_timezone(),
+    )
+
+    # All transactions for the selected local date.
+    daily_transactions = Payment.objects.filter(
+        payment_date__gte=start_datetime,
+        payment_date__lt=end_datetime,
+    ).select_related(
+        "order",
+        "order__customer_request",
+    ).order_by("-payment_date")
+
+    # Completed collections.
+    completed_payments = daily_transactions.filter(
+        transaction_type="payment",
+        status="completed",
+    )
     
+    # Completed payment totals grouped by payment method.
+    payment_method_totals = (
+        completed_payments
+        .values("payment_method")
+        .annotate(
+            total=Sum("amount"),
+            transaction_count=Count("id"),
+        )
+        .order_by("payment_method")
+    )
+
+    # Convert internal method codes into readable labels.
+    payment_method_labels = dict(Payment.PAYMENT_METHODS)
+
+    payment_method_report = []
+
+    for item in payment_method_totals:
+        payment_method_report.append({
+            "method": payment_method_labels.get(
+                item["payment_method"],
+                item["payment_method"],
+            ),
+            "total": item["total"],
+            "transaction_count": item["transaction_count"],
+        })
+
+    total_collections = (
+        completed_payments.aggregate(
+            total=Sum("amount")
+        )["total"] or Decimal("0.00")
+    )
+
+    # Completed refunds.
+    completed_refunds = daily_transactions.filter(
+        transaction_type="refund",
+        status="completed",
+    )
+
+    total_refunds = (
+        completed_refunds.aggregate(
+            total=Sum("amount")
+        )["total"] or Decimal("0.00")
+    )
+
+    # Net collections.
+    net_collections = total_collections - total_refunds
+
+    # Pending and failed transactions.
+    pending_transactions = daily_transactions.filter(
+        status="pending"
+    )
+
+    failed_transactions = daily_transactions.filter(
+        status="failed"
+    )
+
+    context = {
+        "selected_date": selected_date,
+        "date_error": date_error,
+        "total_collections": total_collections,
+        "total_refunds": total_refunds,
+        "net_collections": net_collections,
+        "pending_count": pending_transactions.count(),
+        "pending_amount": (
+            pending_transactions.aggregate(
+                total=Sum("amount")
+            )["total"] or Decimal("0.00")
+        ),
+        "failed_count": failed_transactions.count(),
+        "failed_amount": (
+            failed_transactions.aggregate(
+                total=Sum("amount")
+            )["total"] or Decimal("0.00")
+        ),
+        "completed_payment_count": completed_payments.count(),
+        "completed_refund_count": completed_refunds.count(),
+        "transactions": daily_transactions,
+        "payment_method_report": payment_method_report,
+    }
+
+    return render(
+        request,
+        "boutique/daily_collection_report.html",
+        context,
+    )

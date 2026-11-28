@@ -10,7 +10,8 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from boutique.models import CustomerRequest, Quotation
+from boutique.models import CustomerRequest, Quotation, Order
+from django.db import IntegrityError
 from boutique.pdf_utils import generate_quotation_pdf
 from boutique.services.business_info import get_business_info
 
@@ -142,12 +143,17 @@ def send_quotation(quotation_id):
 
 
 
+
 def record_customer_response(token, decision, comment=""):
     """
     Record the customer's accept/reject decision exactly once.
 
-    An accepted quotation and its customer request are updated
-    within the same database transaction.
+    On acceptance:
+    - Accept the quotation.
+    - Confirm the customer request.
+    - Create one formal order.
+
+    All database changes happen within one transaction.
     """
 
     if decision not in ("accepted", "rejected"):
@@ -198,6 +204,7 @@ def record_customer_response(token, decision, comment=""):
             )
 
         if quotation.is_expired:
+
             updated = Quotation.objects.filter(
                 pk=quotation.pk,
                 status="sent",
@@ -211,6 +218,33 @@ def record_customer_response(token, decision, comment=""):
             expired = True
 
         else:
+
+            # Only accepted quotations create orders.
+            if decision == "accepted":
+
+                if not quotation.items.exists() or quotation.total_amount <= 0:
+                    raise InvalidOrderStateError(
+                        "This quotation has no valid priced items. "
+                        "Please contact the boutique owner."
+                    )
+
+                # Application-level duplicate check.
+                existing_order = (
+                    Order.objects.filter(
+                        customer_request_id=customer_request.pk
+                    ).exists()
+                    or Order.objects.filter(
+                        quotation_id=quotation.pk
+                    ).exists()
+                )
+
+                if existing_order:
+                    raise InvalidOrderStateError(
+                        "An order already exists for this request "
+                        "or quotation."
+                    )
+
+            # Record the customer's decision.
             updated = Quotation.objects.filter(
                 pk=quotation.pk,
                 status="sent",
@@ -226,13 +260,12 @@ def record_customer_response(token, decision, comment=""):
                 )
 
             if decision == "accepted":
-                request_updated = (
-                    type(customer_request).objects
-                    .filter(
-                        pk=customer_request.pk,
-                        status="quoted",
-                    )
-                    .update(status="confirmed")
+
+                request_updated = CustomerRequest.objects.filter(
+                    pk=customer_request.pk,
+                    status="quoted",
+                ).update(
+                    status="confirmed"
                 )
 
                 if request_updated != 1:
@@ -240,6 +273,42 @@ def record_customer_response(token, decision, comment=""):
                         "The customer request could not be confirmed. "
                         "Please contact the boutique owner."
                     )
+
+                # Create the formal order inside the same transaction.
+                try:
+                    with transaction.atomic():
+                        Order.objects.create(
+                            customer_request=customer_request,
+                            quotation=quotation,
+                            status="confirmed",
+                            priority="normal",
+                            agreed_amount=quotation.total_amount,
+                            expected_delivery_date=(
+                                customer_request.expected_completion_date
+                            ),
+                        )
+
+                except IntegrityError as exc:
+
+                    duplicate_exists = (
+                        Order.objects.filter(
+                            customer_request_id=customer_request.pk
+                        ).exists()
+                        or Order.objects.filter(
+                            quotation_id=quotation.pk
+                        ).exists()
+                    )
+
+                    if duplicate_exists:
+                        raise InvalidOrderStateError(
+                            "An order already exists for this request "
+                            "or quotation."
+                        ) from exc
+
+                    raise InvalidOrderStateError(
+                        "The order could not be created because of a "
+                        "database constraint. No changes were saved."
+                    ) from exc
 
     if expired:
         raise QuotationExpiredError(
