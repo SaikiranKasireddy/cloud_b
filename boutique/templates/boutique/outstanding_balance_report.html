@@ -1,0 +1,199 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Outstanding Balance Report</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 30px;
+            background: #f5f6fa;
+            color: #222;
+        }
+
+        h1 {
+            margin-bottom: 8px;
+        }
+
+        .summary {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+
+        .card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-top: 0;
+        }
+
+        .amount {
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            margin-top: 20px;
+        }
+
+        th, td {
+            padding: 12px;
+            border-bottom: 1px solid #ddd;
+            text-align: left;
+        }
+
+        th {
+            background: #263445;
+            color: white;
+        }
+
+        .outstanding {
+            font-weight: bold;
+            color: #b42318;
+        }
+
+        .empty {
+            background: white;
+            padding: 25px;
+            text-align: center;
+            margin-top: 20px;
+            border-radius: 8px;
+        }
+
+        .back {
+            display: inline-block;
+            margin-top: 20px;
+        }
+
+        @media (max-width: 700px) {
+            body {
+                margin: 12px;
+            }
+
+            table {
+                display: block;
+                overflow-x: auto;
+                white-space: nowrap;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Outstanding Balance Report</h1>
+    <p>Orders with remaining customer balances.</p>
+
+    <div class="summary">
+
+        <div class="card">
+            <h3>Outstanding Orders</h3>
+            <div class="amount">
+                {{ outstanding_order_count }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Total Order Value</h3>
+            <div class="amount">
+                ₹{{ total_order_value|floatformat:2 }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Net Amount Collected</h3>
+            <div class="amount">
+                ₹{{ total_net_paid|floatformat:2 }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Total Outstanding</h3>
+            <div class="amount outstanding">
+                ₹{{ total_outstanding|floatformat:2 }}
+            </div>
+        </div>
+
+    </div>
+
+    <h2>Order-wise Outstanding Details</h2>
+
+    {% if outstanding_orders %}
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Order Number</th>
+                    <th>Customer</th>
+                    <th>Service</th>
+                    <th>Order Date</th>
+                    <th>Order Amount</th>
+                    <th>Total Paid</th>
+                    <th>Total Refunded</th>
+                    <th>Net Paid</th>
+                    <th>Outstanding</th>
+                    <th>Payment Status</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for order in outstanding_orders %}
+                    <tr>
+                        <td>{{ order.order_number }}</td>
+                        <td>{{ order.customer_name }}</td>
+                        <td>{{ order.service_name }}</td>
+                        <td>{{ order.created_at|date:"d M Y" }}</td>
+
+                        <td>₹{{ order.agreed_amount|floatformat:2 }}</td>
+
+                        <td>
+                            ₹{{ order.report_total_paid|floatformat:2 }}
+                        </td>
+
+                        <td>
+                            ₹{{ order.report_total_refunded|floatformat:2 }}
+                        </td>
+
+                        <td>
+                            ₹{{ order.report_net_paid|floatformat:2 }}
+                        </td>
+
+                        <td class="outstanding">
+                            ₹{{ order.report_balance_due|floatformat:2 }}
+                        </td>
+
+                        <td>{{ order.report_payment_status }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+    {% else %}
+
+        <div class="empty">
+            <h3>No Outstanding Balances</h3>
+            <p>All eligible orders are fully paid.</p>
+        </div>
+
+    {% endif %}
+
+    <a class="back" href="{% url 'owner_dashboard' %}">
+        Back to Owner Dashboard
+    </a>
+
+</body>
+</html>

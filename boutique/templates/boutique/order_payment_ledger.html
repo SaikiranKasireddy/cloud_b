@@ -1,0 +1,290 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order Payment Ledger</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 30px;
+            background: #f5f6fa;
+            color: #222;
+        }
+
+        h1 {
+            margin-bottom: 5px;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 25px;
+        }
+
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+
+        .card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-top: 0;
+        }
+
+        .amount {
+            font-size: 23px;
+            font-weight: bold;
+        }
+
+        .outstanding {
+            color: #b42318;
+        }
+
+        .details, .ledger {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            margin-top: 20px;
+        }
+
+        .details td, .ledger th, .ledger td {
+            padding: 12px;
+            border-bottom: 1px solid #ddd;
+            text-align: left;
+        }
+
+        .ledger th {
+            background: #263445;
+            color: white;
+        }
+
+        .payment {
+            color: #18794e;
+            font-weight: bold;
+        }
+
+        .refund {
+            color: #b42318;
+            font-weight: bold;
+        }
+
+        .pending {
+            color: #9a6700;
+            font-weight: bold;
+        }
+
+        .failed {
+            color: #b42318;
+            font-weight: bold;
+        }
+
+        .empty {
+            padding: 25px;
+            background: white;
+            text-align: center;
+        }
+
+        .back {
+            display: inline-block;
+            margin-top: 25px;
+        }
+
+        @media (max-width: 750px) {
+            body {
+                margin: 12px;
+            }
+
+            .ledger {
+                display: block;
+                overflow-x: auto;
+                white-space: nowrap;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Order Payment Ledger</h1>
+
+    <p class="subtitle">
+        Complete financial transaction history for this order.
+    </p>
+
+    <h2>Order Information</h2>
+
+    <table class="details">
+        <tr>
+            <td><strong>Order Number</strong></td>
+            <td>{{ order.order_number }}</td>
+        </tr>
+
+        <tr>
+            <td><strong>Customer</strong></td>
+            <td>{{ order.customer_name }}</td>
+        </tr>
+
+        <tr>
+            <td><strong>Service</strong></td>
+            <td>{{ order.service_name }}</td>
+        </tr>
+
+        <tr>
+            <td><strong>Order Date</strong></td>
+            <td>{{ order.created_at|date:"d M Y" }}</td>
+        </tr>
+
+        <tr>
+            <td><strong>Order Status</strong></td>
+            <td>{{ order.get_status_display }}</td>
+        </tr>
+
+        <tr>
+            <td><strong>Payment Status</strong></td>
+            <td>{{ payment_status }}</td>
+        </tr>
+    </table>
+
+    <div class="card-grid">
+
+        <div class="card">
+            <h3>Agreed Amount</h3>
+            <div class="amount">
+                ₹{{ order.agreed_amount|floatformat:2 }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Total Payments</h3>
+            <div class="amount">
+                ₹{{ total_paid|floatformat:2 }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Total Refunds</h3>
+            <div class="amount">
+                ₹{{ total_refunded|floatformat:2 }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Net Paid</h3>
+            <div class="amount">
+                ₹{{ net_paid|floatformat:2 }}
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Outstanding Balance</h3>
+            <div class="amount outstanding">
+                ₹{{ outstanding_balance|floatformat:2 }}
+            </div>
+        </div>
+
+    </div>
+
+    <h2>Transaction History</h2>
+
+    {% if transaction_history %}
+
+        <table class="ledger">
+
+            <thead>
+                <tr>
+                    <th>Date & Time</th>
+                    <th>Type</th>
+                    <th>Method</th>
+                    <th>Reference</th>
+                    <th>Status</th>
+                    <th>Amount</th>
+                    <th>Remaining Balance</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for item in transaction_history %}
+
+                    <tr>
+                        <td>
+                            {{ item.payment.payment_date|date:"d M Y, h:i A" }}
+                        </td>
+
+                        <td>
+                            {{ item.payment.get_transaction_type_display }}
+                        </td>
+
+                        <td>
+                            {{ item.payment.get_payment_method_display }}
+                        </td>
+
+                        <td>
+                            {{ item.payment.transaction_reference|default:"—" }}
+                        </td>
+
+                        <td>
+                            {% if item.payment.status == "completed" %}
+                                <span class="payment">
+                                    {{ item.payment.get_status_display }}
+                                </span>
+
+                            {% elif item.payment.status == "pending" %}
+                                <span class="pending">
+                                    {{ item.payment.get_status_display }}
+                                </span>
+
+                            {% else %}
+                                <span class="failed">
+                                    {{ item.payment.get_status_display }}
+                                </span>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            ₹{{ item.payment.amount|floatformat:2 }}
+                        </td>
+
+                        <td>
+                            ₹{{ item.running_balance|floatformat:2 }}
+                        </td>
+
+                        <td>
+                            {{ item.payment.notes|default:"—" }}
+                        </td>
+                    </tr>
+
+                {% endfor %}
+
+            </tbody>
+
+        </table>
+
+    {% else %}
+
+        <div class="empty">
+            <h3>No Transactions Yet</h3>
+            <p>No payments or refunds have been recorded for this order.</p>
+        </div>
+
+    {% endif %}
+
+    <a class="back" href="{% url 'owner_dashboard' %}">
+        Back to Owner Dashboard
+    </a>
+
+</body>
+</html>

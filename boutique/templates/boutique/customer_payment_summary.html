@@ -1,0 +1,305 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{{ business.name }} - Payment Summary</title>
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f3f8;
+            margin: 0;
+            padding: 25px;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+        }
+
+        h1, h2, h3 {
+            color: #563D7C;
+        }
+
+        .muted {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .summary {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+            margin: 25px 0;
+        }
+
+        .summary-card {
+            background: #f5f3f8;
+            border-left: 4px solid #563D7C;
+            padding: 15px;
+            border-radius: 6px;
+        }
+
+        .summary-card p {
+            margin: 5px 0;
+            color: #666;
+        }
+
+        .amount {
+            font-size: 20px;
+            font-weight: bold;
+            color: #563D7C;
+        }
+
+        .banner {
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin: 15px 0;
+        }
+
+        .banner.ok {
+            background: #d1e7dd;
+        }
+
+        .banner.warn {
+            background: #fff3cd;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th, td {
+            padding: 12px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+
+        th {
+            background: #563D7C;
+            color: white;
+        }
+
+        .num {
+            text-align: right;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 12px 20px;
+            background: #563D7C;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+
+            .container {
+                padding: 18px;
+            }
+
+            th, td {
+                padding: 8px;
+                font-size: 13px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>{{ business.name }}</h1>
+
+    {% if business.address or business.phone or business.email %}
+    <p class="muted">
+        {{ business.address }}
+        {% if business.address and business.phone %} | {% endif %}
+        {{ business.phone }}
+        {% if business.email %} | {{ business.email }}{% endif %}
+    </p>
+    {% endif %}
+
+    <h2>Customer Payment Summary</h2>
+
+    <p>
+        <strong>Quotation:</strong>
+        {{ quotation.display_number }}
+    </p>
+
+    <p>
+        <strong>Customer:</strong>
+        {{ quotation.customer_request.customer_name }}
+    </p>
+
+    {% if order %}
+
+        <p>
+            <strong>Order Number:</strong>
+            {{ order.order_number }}
+        </p>
+
+        <p>
+            <strong>Service:</strong>
+            {{ order.service_name }}
+        </p>
+
+        <p>
+            <strong>Order Status:</strong>
+            {{ order.get_status_display }}
+        </p>
+
+        <h3>Financial Overview</h3>
+
+        <div class="summary">
+
+            <div class="summary-card">
+                <p>Agreed Amount</p>
+                <div class="amount">
+                    {{ business.currency }}{{ order.agreed_amount|floatformat:2 }}
+                </div>
+            </div>
+
+            <div class="summary-card">
+                <p>Total Payments</p>
+                <div class="amount">
+                    {{ business.currency }}{{ total_paid|floatformat:2 }}
+                </div>
+            </div>
+
+            <div class="summary-card">
+                <p>Total Refunds</p>
+                <div class="amount">
+                    {{ business.currency }}{{ total_refunded|floatformat:2 }}
+                </div>
+            </div>
+
+            <div class="summary-card">
+                <p>Net Amount Paid</p>
+                <div class="amount">
+                    {{ business.currency }}{{ net_paid|floatformat:2 }}
+                </div>
+            </div>
+
+            <div class="summary-card">
+                <p>Outstanding Balance</p>
+                <div class="amount">
+                    {{ business.currency }}{{ outstanding_balance|floatformat:2 }}
+                </div>
+            </div>
+
+        </div>
+
+        {% if payment_status == "Paid" %}
+            <div class="banner ok">
+                <strong>Payment Status: Paid</strong>
+            </div>
+        {% elif payment_status == "Partially Paid" %}
+            <div class="banner warn">
+                <strong>Payment Status: Partially Paid</strong>
+            </div>
+        {% else %}
+            <div class="banner warn">
+                <strong>Payment Status: Unpaid</strong>
+            </div>
+        {% endif %}
+
+        <h3>Transaction History</h3>
+
+        {% if transactions %}
+
+            <div class="table-wrapper">
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Transaction</th>
+                            <th>Method</th>
+                            <th>Reference</th>
+                            <th>Receipt</th>
+                            <th class="num">Amount</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for transaction in transactions %}
+                        <tr>
+                            <td>
+                                {{ transaction.payment_date|date:"d M Y, H:i" }}
+                            </td>
+
+                            <td>
+                                {{ transaction.get_transaction_type_display }}
+                            </td>
+
+                            <td>
+                                {{ transaction.get_payment_method_display }}
+                            </td>
+
+                            <td>
+                                {{ transaction.transaction_reference|default:"—" }}
+                            </td>
+
+                            <td class="num">
+                                {{ business.currency }}{{ transaction.amount|floatformat:2 }}
+                            </td>
+
+                            <td>
+                                <a href="{% url 'customer_payment_receipt_pdf' quotation.customer_access_token transaction.id %}">
+                                    Download PDF
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+            </div>
+
+        {% else %}
+
+            <p class="muted">
+                No completed payment transactions have been recorded yet.
+            </p>
+
+        {% endif %}
+
+    {% else %}
+
+        <div class="banner warn">
+            <strong>Order not yet created.</strong>
+            <p>
+                Your quotation has not yet been converted into an order.
+                Payment information will be available once your order is created.
+            </p>
+        </div>
+
+    {% endif %}
+
+    <a class="back-link"
+       href="{% url 'customer_quotation' quotation.customer_access_token %}">
+        Back to Quotation
+    </a>
+
+</div>
+
+</body>
+</html>

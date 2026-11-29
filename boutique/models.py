@@ -684,3 +684,70 @@ class Payment(models.Model):
         ordering = ["-payment_date", "-created_at"]
         verbose_name = "Payment"
         verbose_name_plural = "Payments"
+
+
+class IntegrationEvent(models.Model):
+
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("processing", "Processing"),
+        ("delivered", "Delivered"),
+        ("failed", "Failed"),
+    ]
+
+    event_id = models.UUIDField(
+        unique=True,
+        editable=False
+    )
+
+    event_type = models.CharField(
+        max_length=100
+    )
+
+    payload = models.JSONField(
+        default=dict
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="pending"
+    )
+
+    attempts = models.PositiveIntegerField(
+        default=0
+    )
+
+    next_retry_at = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    last_error = models.TextField(
+        blank=True
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    delivered_at = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True
+    )
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [
+            models.Index(
+                fields=["status", "next_retry_at"],
+                name="integration_retry_idx"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.event_type} - {self.status}"

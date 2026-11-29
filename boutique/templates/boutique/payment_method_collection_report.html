@@ -1,0 +1,319 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment Method Collection Report</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f5f9;
+            margin: 0;
+            padding: 24px;
+            color: #292638;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+
+        h1, h2 {
+            color: #40315f;
+        }
+
+        .panel {
+            background: white;
+            padding: 22px;
+            border-radius: 10px;
+            margin-bottom: 22px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+
+        .filters {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: end;
+        }
+
+        .filters label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: bold;
+        }
+
+        input, button {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        button {
+            background: #59417d;
+            color: white;
+            cursor: pointer;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 15px;
+        }
+
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+
+        .card h3 {
+            margin-top: 0;
+            color: #59417d;
+        }
+
+        .amount {
+            font-size: 23px;
+            font-weight: bold;
+        }
+
+        .muted {
+            color: #777;
+            font-size: 13px;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 750px;
+        }
+
+        th, td {
+            padding: 12px;
+            border-bottom: 1px solid #eee;
+            text-align: left;
+        }
+
+        th {
+            background: #f1edf7;
+            color: #40315f;
+        }
+
+        .summary {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 15px;
+        }
+
+        .error {
+            color: #a12626;
+            background: #fff0f0;
+            padding: 12px;
+            border-radius: 5px;
+            margin-bottom: 15px;
+        }
+
+        a {
+            color: #59417d;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 12px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <h1>Payment Method Collection Report</h1>
+
+    <p>
+        Review completed collections by payment method
+        and reconcile refunds separately.
+    </p>
+
+    <div class="panel">
+        <h2>Report Date Range</h2>
+
+        {% if date_error %}
+            <p class="error">
+                Invalid date. Showing the current month's report.
+            </p>
+        {% endif %}
+
+        {% if date_range_error %}
+            <p class="error">
+                End date cannot be earlier than start date.
+                Showing the current month's report.
+            </p>
+        {% endif %}
+
+        <form method="get" class="filters">
+            <div>
+                <label for="start_date">Start Date</label>
+                <input
+                    type="date"
+                    id="start_date"
+                    name="start_date"
+                    value="{{ start_date_value }}"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="end_date">End Date</label>
+                <input
+                    type="date"
+                    id="end_date"
+                    name="end_date"
+                    value="{{ end_date_value }}"
+                    required
+                >
+            </div>
+
+            <button type="submit">View Report</button>
+        </form>
+
+        <p>
+        <a href="{% url 'payment_method_collection_report_csv' %}?start_date={{ start_date_value }}&end_date={{ end_date_value }}">
+            Download CSV
+        </a>
+    </p>
+
+        <p class="muted">
+            Report from {{ start_date|date:"d M Y" }}
+            to {{ end_date|date:"d M Y" }}
+        </p>
+    </div>
+
+    <h2>Payment Method Summary</h2>
+
+    <div class="cards">
+        {% for item in payment_method_report %}
+            <div class="card">
+                <h3>{{ item.label }}</h3>
+
+                <div class="amount">
+                    ₹{{ item.total|floatformat:2 }}
+                </div>
+
+                <p class="muted">
+                    {{ item.transaction_count }} completed transaction(s)
+                </p>
+            </div>
+        {% endfor %}
+    </div>
+
+    <h2>Financial Summary</h2>
+
+    <div class="summary">
+        <div class="card">
+            <h3>Total Collections</h3>
+            <div class="amount">
+                ₹{{ total_collections|floatformat:2 }}
+            </div>
+            <p class="muted">
+                {{ completed_payment_count }} completed payment(s)
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>Total Refunds</h3>
+            <div class="amount">
+                ₹{{ total_refunds|floatformat:2 }}
+            </div>
+            <p class="muted">
+                {{ completed_refund_count }} completed refund(s)
+            </p>
+        </div>
+
+        <div class="card">
+            <h3>Net Collections</h3>
+            <div class="amount">
+                ₹{{ net_collections|floatformat:2 }}
+            </div>
+            <p class="muted">
+                Collections minus refunds
+            </p>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>Transaction Details</h2>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Order Number</th>
+                        <th>Customer</th>
+                        <th>Transaction Type</th>
+                        <th>Payment Method</th>
+                        <th>Status</th>
+                        <th>Amount</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for transaction in transactions %}
+                        <tr>
+                            <td>
+                                {{ transaction.payment_date|date:"d M Y, H:i" }}
+                            </td>
+
+                            <td>
+                                {{ transaction.order.order_number }}
+                            </td>
+
+                            <td>
+                                {{ transaction.order.customer_request.customer_name }}
+                            </td>
+
+                            <td>
+                                {{ transaction.get_transaction_type_display }}
+                            </td>
+
+                            <td>
+                                {{ transaction.get_payment_method_display }}
+                            </td>
+
+                            <td>
+                                {{ transaction.get_status_display }}
+                            </td>
+
+                            <td>
+                                ₹{{ transaction.amount|floatformat:2 }}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="7">
+                                No transactions found for this date range.
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <p>
+        <a href="{% url 'owner_dashboard' %}">
+            Back to Owner Dashboard
+        </a>
+    </p>
+
+</div>
+</body>
+</html>

@@ -6,6 +6,10 @@ from django.utils import timezone
 from django.utils.html import format_html
 from django.forms.models import BaseInlineFormSet
 from .services.payment_service import record_transaction
+from django.db import transaction
+from .services.notification_service import (
+    notify_order_status_change,
+)
 
 from .models import (
     Service,
@@ -636,6 +640,51 @@ class OrderAdmin(admin.ModelAdmin):
         "customer_request__service",
         "quotation",
     )
+
+    def save_model(self, request, obj, form, change):
+        """
+        Save the order and notify the customer only when
+        an existing order's status has actually changed.
+        """
+
+        old_status = None
+
+        if change and obj.pk:
+            old_status = (
+                Order.objects
+                .filter(pk=obj.pk)
+                .values_list("status", flat=True)
+                .first()
+            )
+
+        # Save the order normally.
+        super().save_model(request, obj, form, change)
+
+        # Do not notify when creating a new order.
+        if old_status is None:
+            return
+
+        # Do not notify when the status remains unchanged.
+        if old_status == obj.status:
+            return
+
+        order_id = obj.pk
+        new_status = obj.status
+
+        # Send notification only after the transaction commits.
+        transaction.on_commit(
+            lambda oid=order_id,
+                 previous=old_status,
+                 current=new_status:
+                notify_order_status_change(
+                    Order.objects.select_related(
+                        "customer_request",
+                        "customer_request__service",
+                    ).get(pk=oid),
+                    previous,
+                    current,
+                )
+        )
 
     @admin.display(description="Customer")
     def customer_name(self, obj):

@@ -7,6 +7,9 @@ from django.db import transaction
 from boutique.models import Order, Payment
 from django.utils import timezone
 
+from boutique.services.notification_service import (
+    notify_payment_recorded,
+)
 
 @transaction.atomic
 def record_transaction(
@@ -52,5 +55,17 @@ def record_transaction(
     payment.full_clean()
 
     payment.save()
+
+    # Notify only after a completed transaction is committed.
+    if payment.status == "completed":
+        transaction.on_commit(
+            lambda payment_id=payment.pk:
+                notify_payment_recorded(
+                    Payment.objects.select_related(
+                        "order",
+                        "order__customer_request",
+                    ).get(pk=payment_id)
+                )
+        )
 
     return payment

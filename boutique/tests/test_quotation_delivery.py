@@ -7,7 +7,13 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from boutique.models import CustomerRequest, Quotation, QuotationItem, Service
+from boutique.models import (
+    CustomerRequest,
+    Quotation,
+    QuotationItem,
+    Service,
+    Order,
+)
 from boutique.pdf_utils import generate_quotation_pdf
 from boutique.services.quotation_service import (
     AlreadyRespondedError,
@@ -19,6 +25,7 @@ from boutique.services.quotation_service import (
     record_customer_response,
     send_quotation,
 )
+from django.db import transaction
 
 LOCMEM = {"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}}
 
@@ -264,3 +271,72 @@ class StateGuardTests(TestCase):
             record_customer_response(q.customer_access_token, "accepted")
         q.refresh_from_db()
         self.assertEqual(q.status, "sent")
+
+@override_settings(
+    MAILERS=LOCMEM,
+    BUSINESS_EMAIL="owner@example.com",
+    DEFAULT_FROM_EMAIL="Cloud Boutique <test@example.com>",
+)
+class QuotationDecisionNotificationTests(TestCase):
+
+    def test_acceptance_notifies_owner_with_order_number(self):
+        quotation = make_quotation(status="sent")
+
+        with self.captureOnCommitCallbacks(execute=True):
+            result = record_customer_response(
+                quotation.customer_access_token,
+                "accepted",
+            )
+
+        order = Order.objects.get(quotation=quotation)
+
+        self.assertEqual(result.status, "accepted")
+        self.assertEqual(Order.objects.filter(quotation=quotation).count(), 1)
+
+        self.assertEqual(len(mail.outbox), 1)
+
+        email = mail.outbox[0]
+
+        self.assertEqual(email.to, ["owner@example.com"])
+        self.assertIn("Accepted", email.subject)
+        self.assertIn(order.order_number, email.body)
+        self.assertIn("Asha <b>", email.body)
+
+    def test_rejection_notifies_owner_without_creating_order(self):
+        quotation = make_quotation(status="sent")
+
+        with self.captureOnCommitCallbacks(execute=True):
+            result = record_customer_response(
+                quotation.customer_access_token,
+                "rejected",
+            )
+
+        self.assertEqual(result.status, "rejected")
+        self.assertFalse(
+            Order.objects.filter(quotation=quotation).exists()
+        )
+
+        self.assertEqual(len(mail.outbox), 1)
+
+        email = mail.outbox[0]
+
+        self.assertEqual(email.to, ["owner@example.com"])
+        self.assertIn("Rejected", email.subject)
+        self.assertIn(str(quotation.pk), email.body)
+
+    def test_failed_transaction_does_not_send_notification(self):
+        quotation = make_quotation(status="sent")
+
+        with self.assertRaises(RuntimeError):
+            with self.captureOnCommitCallbacks(execute=True):
+                with transaction.atomic():
+                    record_customer_response(
+                        quotation.customer_access_token,
+                        "rejected",
+                    )
+                    raise RuntimeError("Simulated transaction failure")
+
+        self.assertEqual(len(mail.outbox), 0)
+
+        quotation.refresh_from_db()
+        self.assertEqual(quotation.status, "sent")

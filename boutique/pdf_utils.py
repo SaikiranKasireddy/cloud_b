@@ -139,3 +139,208 @@ def generate_quotation_pdf(quotation):
     pdf = buffer.getvalue()
     buffer.close()
     return pdf
+
+
+def generate_payment_receipt_pdf(payment):
+    """Generate a PDF receipt for a completed payment or refund."""
+
+    business = get_business_info()
+    font, font_bold, has_unicode = _register_fonts()
+    cur = business["currency"] if has_unicode else "Rs. "
+
+    def money(value):
+        return f"{cur}{value:,.2f}"
+
+    order = payment.order
+    customer = order.customer_request
+    quotation = order.quotation
+
+    receipt_number = f"RCP-{payment.pk:08d}"
+
+    buffer = BytesIO()
+
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=20 * mm,
+        bottomMargin=20 * mm,
+        title=f"Payment Receipt {receipt_number}",
+        author=business["name"],
+    )
+
+    base = ParagraphStyle(
+        "ReceiptBase",
+        parent=getSampleStyleSheet()["Normal"],
+        fontName=font,
+        fontSize=10,
+        leading=15,
+    )
+
+    small = ParagraphStyle(
+        "ReceiptSmall",
+        parent=base,
+        fontSize=9,
+    )
+
+    title = ParagraphStyle(
+        "ReceiptTitle",
+        parent=base,
+        fontName=font_bold,
+        fontSize=22,
+        alignment=TA_CENTER,
+        textColor=PURPLE,
+    )
+
+    heading = ParagraphStyle(
+        "ReceiptHeading",
+        parent=base,
+        fontName=font_bold,
+        fontSize=13,
+        textColor=PURPLE,
+        spaceBefore=8,
+        spaceAfter=6,
+    )
+
+    right = ParagraphStyle(
+        "ReceiptRight",
+        parent=base,
+        alignment=TA_RIGHT,
+    )
+
+    story = [
+        Paragraph(_t(business["name"]).upper(), title),
+        Spacer(1, 6),
+    ]
+
+    business_details = " | ".join(
+        _t(value)
+        for value in (
+            business["address"],
+            business["phone"],
+            business["email"],
+        )
+        if value
+    )
+
+    if business_details:
+        story.append(
+            Paragraph(
+                business_details,
+                ParagraphStyle(
+                    "ReceiptBusiness",
+                    parent=small,
+                    alignment=TA_CENTER,
+                ),
+            )
+        )
+
+    transaction_title = (
+        "PAYMENT RECEIPT"
+        if payment.transaction_type == "payment"
+        else "REFUND RECEIPT"
+    )
+
+    story += [
+        Spacer(1, 20),
+        Paragraph(transaction_title, heading),
+        Spacer(1, 8),
+    ]
+
+    payment_date = (
+        payment.payment_date.strftime("%d %b %Y, %H:%M")
+        if payment.payment_date
+        else "Not available"
+    )
+
+    details = [
+        ["Receipt Number", receipt_number],
+        ["Transaction Date", payment_date],
+        ["Customer", customer.customer_name],
+        ["Phone", customer.phone],
+        ["Quotation Number", quotation.display_number],
+        ["Order Number", order.order_number],
+        ["Service", customer.service.name],
+        ["Transaction Type", payment.get_transaction_type_display()],
+        ["Payment Method", payment.get_payment_method_display()],
+        ["Transaction Reference", payment.transaction_reference or "Not provided"],
+        ["Transaction Status", payment.get_status_display()],
+    ]
+
+    detail_rows = []
+
+    for label, value in details:
+        detail_rows.append([
+            Paragraph(f"<b>{_t(label)}</b>", base),
+            Paragraph(_t(value), base),
+        ])
+
+    details_table = Table(
+        detail_rows,
+        colWidths=[55 * mm, 119 * mm],
+    )
+
+    details_table.setStyle(
+        TableStyle([
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.lightgrey),
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f5f3f8")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ])
+    )
+
+    story += [
+        details_table,
+        Spacer(1, 20),
+    ]
+
+    amount_label = (
+        "Amount Received"
+        if payment.transaction_type == "payment"
+        else "Amount Refunded"
+    )
+
+    amount_table = Table(
+        [[
+            Paragraph(f"<b>{amount_label}</b>", base),
+            Paragraph(
+                f"<b>{money(payment.amount)}</b>",
+                right,
+            ),
+        ]],
+        colWidths=[100 * mm, 74 * mm],
+    )
+
+    amount_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f5f3f8")),
+            ("BOX", (0, 0), (-1, -1), 0.8, PURPLE),
+            ("PADDING", (0, 0), (-1, -1), 12),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ])
+    )
+
+    story += [
+        amount_table,
+        Spacer(1, 30),
+        Paragraph(
+            f"Thank you for choosing {_t(business['name'])}.",
+            base,
+        ),
+        Spacer(1, 8),
+        Paragraph(
+            "This is a computer-generated transaction receipt.",
+            small,
+        ),
+    ]
+
+    document.build(story)
+
+    pdf = buffer.getvalue()
+    buffer.close()
+
+    return pdf

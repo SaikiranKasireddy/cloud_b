@@ -29,6 +29,17 @@
         <button type="submit">View Report</button>
     </form>
 
+    <a href="{% url 'daily_collection_report_csv' %}?date={{ selected_date|date:'Y-m-d' }}"
+    style="display:inline-block;
+            margin-top:12px;
+            padding:10px 16px;
+            background:#59417d;
+            color:white;
+            text-decoration:none;
+            border-radius:5px;">
+        Download CSV
+    </a>
+
     {% if date_error %}
         <p>Invalid date supplied. Showing today's report instead.</p>
     {% endif %}

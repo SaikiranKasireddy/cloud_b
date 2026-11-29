@@ -1,0 +1,209 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Financial Reconciliation | Cloud Boutique</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f5f9;
+            margin: 0;
+            padding: 25px;
+            color: #292638;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: auto;
+        }
+
+        .header {
+            margin-bottom: 25px;
+        }
+
+        .header a {
+            color: #6846a5;
+            text-decoration: none;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin: 20px 0;
+        }
+
+        .card {
+            background: white;
+            padding: 22px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+
+        .card h3 {
+            font-size: 14px;
+            color: #777;
+            margin: 0 0 12px;
+        }
+
+        .amount {
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        .section {
+            background: white;
+            padding: 22px;
+            border-radius: 10px;
+            margin-top: 22px;
+        }
+
+        .section h2 {
+            margin-top: 0;
+        }
+
+        .row {
+            display: flex;
+            justify-content: space-between;
+            gap: 20px;
+            padding: 12px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .row:last-child {
+            border-bottom: none;
+        }
+
+        .success {
+            color: #18834b;
+        }
+
+        .warning {
+            color: #b7791f;
+        }
+
+        .muted {
+            color: #777;
+            font-size: 13px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 12px;
+            }
+
+            .row {
+                flex-direction: column;
+                gap: 5px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <div class="header">
+        <h1>Financial Reconciliation</h1>
+        <p>Cloud Boutique — Owner Financial Overview</p>
+        <a href="{% url 'owner_dashboard' %}">
+            Back to Owner Dashboard
+        </a>
+    </div>
+
+    <div class="cards">
+
+        <div class="card">
+            <h3>Total Order Value</h3>
+            <div class="amount">₹{{ total_order_value|floatformat:2 }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Total Collections</h3>
+            <div class="amount">₹{{ total_collections|floatformat:2 }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Total Refunds</h3>
+            <div class="amount">₹{{ total_refunds|floatformat:2 }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Net Collections</h3>
+            <div class="amount">₹{{ net_collections|floatformat:2 }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Outstanding Balance</h3>
+            <div class="amount">₹{{ total_outstanding|floatformat:2 }}</div>
+        </div>
+
+        <div class="card">
+            <h3>Orders Included</h3>
+            <div class="amount">{{ order_count }}</div>
+        </div>
+
+    </div>
+
+    <div class="section">
+        <h2>Reconciliation Check</h2>
+
+        <div class="row">
+            <span>Total Order Value</span>
+            <strong>₹{{ total_order_value|floatformat:2 }}</strong>
+        </div>
+
+        <div class="row">
+            <span>Less: Net Collections</span>
+            <strong>₹{{ net_collections|floatformat:2 }}</strong>
+        </div>
+
+        <div class="row">
+            <span>Less: Outstanding Balance</span>
+            <strong>₹{{ total_outstanding|floatformat:2 }}</strong>
+        </div>
+
+        <div class="row">
+            <span>Reconciliation Difference</span>
+
+            <strong class="{% if reconciliation_difference == 0 %}success{% else %}warning{% endif %}">
+                ₹{{ reconciliation_difference|floatformat:2 }}
+            </strong>
+        </div>
+
+        <p class="muted">
+            A zero difference indicates that the included order values,
+            net collections and outstanding balances reconcile.
+        </p>
+    </div>
+
+    <div class="section">
+        <h2>Transaction Summary</h2>
+
+        <div class="row">
+            <span>Completed Payments</span>
+            <strong>{{ completed_payment_count }}</strong>
+        </div>
+
+        <div class="row">
+            <span>Completed Refunds</span>
+            <strong>{{ completed_refund_count }}</strong>
+        </div>
+
+        <div class="row">
+            <span>Pending Transactions</span>
+            <strong>{{ pending_count }} — ₹{{ pending_amount|floatformat:2 }}</strong>
+        </div>
+
+        <div class="row">
+            <span>Failed Transactions</span>
+            <strong>{{ failed_count }} — ₹{{ failed_amount|floatformat:2 }}</strong>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

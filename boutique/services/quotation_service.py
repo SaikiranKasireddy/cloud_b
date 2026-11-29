@@ -14,7 +14,9 @@ from boutique.models import CustomerRequest, Quotation, Order
 from django.db import IntegrityError
 from boutique.pdf_utils import generate_quotation_pdf
 from boutique.services.business_info import get_business_info
-
+from boutique.services.notification_service import (
+    notify_quotation_decision,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +164,7 @@ def record_customer_response(token, decision, comment=""):
     comment = (comment or "").strip()[:MAX_COMMENT_LENGTH]
     now = timezone.now()
     expired = False
+    created_order = None
 
     with transaction.atomic():
 
@@ -277,7 +280,7 @@ def record_customer_response(token, decision, comment=""):
                 # Create the formal order inside the same transaction.
                 try:
                     with transaction.atomic():
-                        Order.objects.create(
+                        created_order = Order.objects.create(
                             customer_request=customer_request,
                             quotation=quotation,
                             status="confirmed",
@@ -309,11 +312,24 @@ def record_customer_response(token, decision, comment=""):
                         "The order could not be created because of a "
                         "database constraint. No changes were saved."
                     ) from exc
+                            
+            notification_order_number = (
+                created_order.order_number
+                if created_order else ""
+            )
+
+            transaction.on_commit(
+                lambda q=quotation,
+                    d=decision,
+                    n=notification_order_number:
+                    notify_quotation_decision(q, d, n)
+            )
 
     if expired:
         raise QuotationExpiredError(
             "This quotation has expired."
         )
+    
 
     quotation.refresh_from_db()
     return quotation
