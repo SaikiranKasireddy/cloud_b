@@ -163,6 +163,17 @@ DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Cloud Boutique <no-re
 # Used to build absolute links inside emails (no trailing slash).
 SITE_BASE_URL = os.environ.get('SITE_BASE_URL', 'http://127.0.0.1:8000').rstrip('/')
 
+# Node-RED integration
+NODE_RED_WEBHOOK_URL = os.environ.get(
+    "NODE_RED_WEBHOOK_URL",
+    ""
+)
+
+NODE_RED_WEBHOOK_SECRET = os.environ.get(
+    "CLOUD_BOUTIQUE_WEBHOOK_SECRET",
+    ""
+)
+
 # Business details shown on quotations, PDFs and emails.
 # Milestone 14 will move these into an owner-editable settings screen.
 BUSINESS_NAME = os.environ.get('BUSINESS_NAME', 'Cloud Boutique')
